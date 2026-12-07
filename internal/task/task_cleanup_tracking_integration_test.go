@@ -13,6 +13,29 @@ import (
 	"github.com/D1ssolve/wtui/internal/git"
 )
 
+func TestForceTaskCleanup_UnmergedLeftoverBranchBlocks_Integration(t *testing.T) {
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	env := newReleaseIntegrationEnvWithGitClient(t, git.NewCommandClient(newIntegrationLogger()))
+	m, repo := env.manager, env.repoPath
+	root := m.taskDir("PORT")
+	tree := filepath.Join(root, "svc-api")
+	mustGit(t, repo, "fetch", "origin")
+	mustGit(t, repo, "worktree", "add", "-b", "feature/PORT", tree, "develop")
+	mustGit(t, tree, "commit", "--allow-empty", "-m", "unpushed work")
+	mustGit(t, repo, "worktree", "remove", tree)
+	tip := gitOutput(t, repo, "rev-parse", "feature/PORT")
+
+	if _, err := m.ForceTaskCleanup(t.Context(), "PORT", false, nil); !errors.Is(err, ErrTaskCleanupBlocked) {
+		t.Fatalf("force cleanup of unmerged leftover branch: %v", err)
+	}
+	if got := gitOutput(t, repo, "rev-parse", "feature/PORT"); got != tip {
+		t.Fatalf("leftover branch = %s, want %s", got, tip)
+	}
+	if _, err := os.Stat(root); err != nil {
+		t.Fatalf("blocked force cleanup removed task root: %v", err)
+	}
+}
+
 func TestTaskCleanupTrackingRecovery_Integration(t *testing.T) {
 	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
 	const branch = "feature/PORT"
@@ -95,7 +118,18 @@ func TestTaskCleanupTrackingRecovery_Integration(t *testing.T) {
 				if !errors.Is(err, ErrTaskCleanupBlocked) || len(r.Completed) != 0 || readErr != nil || string(data) != owner {
 					t.Fatal("fresh retry lost pending branch or owner metadata")
 				}
-				if _, err := fresh.ForceTaskCleanup(t.Context(), req.TaskID, false, nil); !errors.Is(err, ErrTaskCleanupBlocked) {
+				_, err = fresh.ForceTaskCleanup(t.Context(), req.TaskID, false, nil)
+				if timing == "legacy-partial" {
+					// No record survives, and origin/develop already contains the branch tip.
+					if err != nil || gitOutput(t, repo, "for-each-ref", "refs/heads/"+branch) != "" {
+						t.Fatalf("force kept merged leftover branch: %v", err)
+					}
+					if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
+						t.Fatalf("force left task root: %v", err)
+					}
+					return
+				}
+				if !errors.Is(err, ErrTaskCleanupBlocked) {
 					t.Fatalf("force bypassed pending branch: %v", err)
 				}
 				mustGit(t, repo, "worktree", "add", tree, branch)
