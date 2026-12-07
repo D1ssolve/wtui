@@ -354,7 +354,7 @@ func closeTaskCmd(mgr task.Manager, params task.CloseTaskParams, generation uint
 // item instead of failing the scan.
 func scanCleanupCandidatesCmd(mgr task.Manager, generation uint64) tea.Cmd {
 	return func() tea.Msg {
-		ctx := context.Background()
+		ctx := task.WithRemoteRefSnapshot(context.Background())
 
 		tasks, err := mgr.List(ctx)
 		if err != nil {

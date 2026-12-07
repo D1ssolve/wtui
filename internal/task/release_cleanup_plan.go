@@ -125,7 +125,13 @@ func cloneCleanupPreview(src ReleaseCleanupPreview) ReleaseCleanupPreview {
 	return dst
 }
 
+// WithRemoteRefSnapshot lets a batch of cleanup plans share one remote listing per repository.
+func WithRemoteRefSnapshot(ctx context.Context) context.Context {
+	return git.WithRemoteRefSnapshot(ctx)
+}
+
 func (m *manager) PlanReleaseCleanup(ctx context.Context, releaseID string, selection ReleaseCleanupSelection) (ReleaseCleanupPlan, error) {
+	ctx = git.WithRemoteRefSnapshot(ctx)
 	plan, err := m.planReleaseCleanup(ctx, releaseID, selection)
 	if err != nil || !(selection.DeleteRelease || selection.DeleteRemoteReleaseBranches || selection.DeleteRemoteTaskBranches) {
 		return plan, err
@@ -386,19 +392,24 @@ func (m *manager) validateCleanupReleaseSafety(ctx context.Context, plan cleanup
 		plan.block("service %s missing release identities", svc.Name)
 		return nil
 	}
-	tagSHA, err := m.git.ResolveRef(ctx, svc.RepoPath, "refs/tags/"+svc.Tag+"^{}")
+	// Cleanup never touches tags, so an already-deleted tag is fine; a moved one still blocks.
+	tagExists, err := m.git.TagExists(ctx, svc.RepoPath, svc.Tag)
 	if err != nil {
-		plan.block("service %s local tag missing or unreadable", svc.Name)
-	} else if tagSHA != svc.AcceptedMergeSHA {
-		plan.block("service %s local tag moved", svc.Name)
+		return err
+	}
+	if tagExists {
+		tagSHA, err := m.git.ResolveRef(ctx, svc.RepoPath, "refs/tags/"+svc.Tag+"^{}")
+		if err != nil || tagSHA != svc.AcceptedMergeSHA {
+			plan.block("service %s local tag moved", svc.Name)
+		}
 	}
 	if svc.PushedTag {
 		sha, remoteErr := m.git.RemoteRefSHA(ctx, svc.RepoPath, "refs/tags/"+svc.Tag+"^{}")
 		if remoteErr != nil {
 			return remoteErr
 		}
-		if sha != svc.AcceptedMergeSHA {
-			plan.block("service %s remote tag moved or missing", svc.Name)
+		if sha != "" && sha != svc.AcceptedMergeSHA {
+			plan.block("service %s remote tag moved", svc.Name)
 		}
 	}
 	production, err := m.git.RemoteRefSHA(ctx, svc.RepoPath, "refs/heads/"+m.flow.ProductionBranch)

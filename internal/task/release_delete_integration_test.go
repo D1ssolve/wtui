@@ -63,8 +63,12 @@ func TestIntegration_ReleaseDeletion_PreservesTasksAndHistory(t *testing.T) {
 				t.Fatalf("local release tag remains: %s", got)
 			}
 			// A push to the captured URL can leave the clone's tracking ref stale.
-			if got := gitOutput(t, bareOrigin, "for-each-ref", "refs/heads/release/1.2.3", "refs/tags/v1.2.3"); got != "" {
-				t.Fatalf("remote release refs remain: %s", got)
+			if got := gitOutput(t, bareOrigin, "for-each-ref", "refs/heads/release/1.2.3"); got != "" {
+				t.Fatalf("remote release branch remains: %s", got)
+			}
+			// Remote tags are never deleted.
+			if got := gitOutput(t, bareOrigin, "for-each-ref", "refs/tags/v1.2.3"); (got != "") != (stage == "released") {
+				t.Fatalf("remote release tag after deletion = %q", got)
 			}
 			if got := gitOutput(t, env.repoPath, protectedLocalRefs...); got != protectedBefore {
 				t.Fatalf("unrelated local refs changed:\n%s", got)
@@ -171,21 +175,24 @@ func TestIntegration_ReleaseDeletion_MissingCheckpointPreservesManifest(t *testi
 	}
 }
 
-type failReleaseTagDeletionClient struct {
+type failReleaseBranchDeletionClient struct {
 	git.Client
 	fail bool
 }
 
-func (c *failReleaseTagDeletionClient) DeleteRemoteRefIfUnchanged(ctx context.Context, repo, url, ref, oid string) error {
-	if c.fail && strings.HasPrefix(ref, "refs/tags/") {
+func (c *failReleaseBranchDeletionClient) DeleteRemoteRefIfUnchanged(ctx context.Context, repo, url, ref, oid string) error {
+	if strings.HasPrefix(ref, "refs/tags/") {
+		return errors.New("remote tag deletion attempted")
+	}
+	if c.fail {
 		c.fail = false
-		return errors.New("remote tag deletion denied")
+		return errors.New("remote branch deletion denied")
 	}
 	return c.Client.DeleteRemoteRefIfUnchanged(ctx, repo, url, ref, oid)
 }
 
 func TestIntegration_ReleaseDeletion_PartialFailureCanRetry(t *testing.T) {
-	g := &failReleaseTagDeletionClient{Client: &integrationGitClient{Client: git.NewCommandClient(newIntegrationLogger())}, fail: true}
+	g := &failReleaseBranchDeletionClient{Client: &integrationGitClient{Client: git.NewCommandClient(newIntegrationLogger())}, fail: true}
 	env := newReleaseIntegrationEnvWithGitClient(t, g)
 	release := prepareReleaseForCleanupTest(t, env, "APP-62")
 	release = env.markReleaseMasterMerged(t, release)

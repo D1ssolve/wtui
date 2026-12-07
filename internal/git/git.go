@@ -318,27 +318,32 @@ func (c *CommandClient) RemoteRefSHA(ctx context.Context, repoPath, ref string) 
 	if !validRemoteRef(ref) {
 		return "", fmt.Errorf("invalid full remote ref %q", ref)
 	}
-	out, err := c.execGit(ctx, "-C", repoPath, "ls-remote", c.remote.String(), ref)
-	if err != nil {
-		return "", err
-	}
-	return parseRemoteRefSHA(out, ref)
+	remote := c.remote.String()
+	return readRemoteRef(ctx, "remote\x00"+repoPath+"\x00"+remote, ref, func(flags []string, patterns ...string) (string, error) {
+		args := append(append([]string{"-C", repoPath, "ls-remote"}, flags...), remote)
+		return c.execGit(ctx, append(args, patterns...)...)
+	})
 }
 
 func parseRemoteRefSHA(out, ref string) (string, error) {
-	if strings.TrimSpace(out) == "" {
-		return "", nil
+	sha, found, err := findRemoteRef(out, ref)
+	if err != nil || found || strings.TrimSpace(out) == "" {
+		return sha, err
 	}
+	return "", fmt.Errorf("ls-remote returned no exact match for %s", ref)
+}
+
+func findRemoteRef(out, ref string) (string, bool, error) {
 	for line := range strings.SplitSeq(out, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 2 && fields[1] == ref {
 			if !validObjectID(fields[0]) {
-				return "", fmt.Errorf("ls-remote returned invalid OID for %s", ref)
+				return "", true, fmt.Errorf("ls-remote returned invalid OID for %s", ref)
 			}
-			return fields[0], nil
+			return fields[0], true, nil
 		}
 	}
-	return "", fmt.Errorf("ls-remote returned no exact match for %s", ref)
+	return "", false, nil
 }
 
 func validRemoteRef(ref string) bool {

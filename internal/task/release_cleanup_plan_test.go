@@ -278,6 +278,7 @@ func TestPlanReleaseCleanup_SafetyBlockers(t *testing.T) {
 		{"locked worktree", "locked", func(_ *manager, g *mockGitClient) { g.listWorktreesRes[0].Locked = true }},
 		{"dirty worktree", "dirty", func(_ *manager, g *mockGitClient) { g.isDirtyRes = true }},
 		{"local tag moved", "local tag moved", func(_ *manager, g *mockGitClient) {
+			g.tagExistsRes = true
 			base := g.resolveRefFn
 			g.resolveRefFn = func(repo, ref string) (string, error) {
 				if ref == "refs/tags/v1.0.0^{}" {
@@ -317,6 +318,21 @@ func TestPlanReleaseCleanup_SafetyBlockers(t *testing.T) {
 				t.Fatalf("blockers = %q, want %q", plan.Preview().Blockers, tc.want)
 			}
 		})
+	}
+}
+
+func TestPlanReleaseCleanup_AlreadyDeletedTagDoesNotBlock(t *testing.T) {
+	mgr, g := cleanupTestManager(t, domain.ReleaseStatusReleased)
+	base := g.remoteRefSHAFn
+	g.remoteRefSHAFn = func(repo, ref string) (string, error) {
+		if ref == "refs/tags/v1.0.0^{}" {
+			return "", nil
+		}
+		return base(repo, ref)
+	}
+	plan, err := mgr.PlanReleaseCleanup(t.Context(), "rel-1", DefaultReleaseCleanupSelection())
+	if err != nil || len(plan.Preview().Blockers) != 0 {
+		t.Fatalf("plan = %+v, %v", plan.Preview(), err)
 	}
 }
 

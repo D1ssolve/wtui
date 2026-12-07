@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/D1ssolve/wtui/internal/domain"
@@ -76,6 +77,9 @@ func TestReleaseDeletion_AllStagesPreserveTasks(t *testing.T) {
 			for _, step := range plan.steps {
 				if step.kind == cleanupTaskWorktree || step.kind == cleanupTaskDirectory || step.kind == cleanupLocalTaskBranch || step.kind == cleanupRemoteTaskBranch {
 					t.Fatalf("deletion touches a task: %+v", step)
+				}
+				if step.kind == deleteReleaseRemoteRef && strings.HasPrefix(step.branch, "refs/tags/") {
+					t.Fatalf("deletion removes a remote tag: %+v", step)
 				}
 			}
 			if _, err := mgr.ExecuteReleaseCleanup(t.Context(), plan, nil); err != nil {

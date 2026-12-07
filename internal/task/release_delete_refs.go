@@ -21,14 +21,16 @@ func (m *manager) planReleaseDeletionRefs(ctx context.Context, plan *ReleaseClea
 		return err
 	}
 	if status != domain.ReleaseStatusDraft {
+		// Remote tags are never deleted, so only the remote branch can be ambiguous.
 		for _, check := range []struct {
-			ref   string
-			owned bool
-			local func(context.Context, string, string) (bool, error)
-			name  string
+			ref    string
+			owned  bool
+			local  func(context.Context, string, string) (bool, error)
+			name   string
+			remote bool
 		}{
-			{"refs/heads/" + svc.ReleaseBranch, ownsBranch, m.git.BranchExists, svc.ReleaseBranch},
-			{"refs/tags/" + svc.Tag, ownsTag, m.git.TagExists, svc.Tag},
+			{"refs/heads/" + svc.ReleaseBranch, ownsBranch, m.git.BranchExists, svc.ReleaseBranch, true},
+			{"refs/tags/" + svc.Tag, ownsTag, m.git.TagExists, svc.Tag, false},
 		} {
 			if check.owned {
 				continue
@@ -37,9 +39,11 @@ func (m *manager) planReleaseDeletionRefs(ctx context.Context, plan *ReleaseClea
 			if err != nil {
 				return err
 			}
-			remote, err := m.git.RemoteRefSHAAt(ctx, svc.RepoPath, url, check.ref)
-			if err != nil {
-				return err
+			remote := ""
+			if check.remote {
+				if remote, err = m.git.RemoteRefSHAAt(ctx, svc.RepoPath, url, check.ref); err != nil {
+					return err
+				}
 			}
 			if exists || remote != "" {
 				plan.block("service %s ref %s exists without a creation checkpoint; ownership is ambiguous", svc.Name, check.ref)
@@ -98,27 +102,6 @@ func (m *manager) planReleaseDeletionRefs(ctx context.Context, plan *ReleaseClea
 			kind: deleteReleaseLocalTag, description: "delete local release tag " + svc.Tag,
 			repoPath: svc.RepoPath, branch: svc.Tag, expectedSHA: oid, noop: !exists,
 		})
-		ref := "refs/tags/" + svc.Tag
-		remoteOID, err := m.git.RemoteRefSHAAt(ctx, svc.RepoPath, url, ref)
-		if err != nil {
-			return err
-		}
-		if remoteOID != "" {
-			if err := m.git.EnsureCommit(ctx, svc.RepoPath, remoteOID); err != nil {
-				return err
-			}
-			peeled, err := m.git.ResolveRef(ctx, svc.RepoPath, remoteOID+"^{commit}")
-			if err != nil {
-				return err
-			}
-			if peeled != svc.AcceptedMergeSHA {
-				plan.block("service %s remote tag identity mismatch", svc.Name)
-			}
-		}
-		plan.steps = append(plan.steps, releaseCleanupStep{
-			kind: deleteReleaseRemoteRef, description: "delete remote release tag " + svc.Tag,
-			repoPath: svc.RepoPath, branch: ref, remoteURL: url, expectedSHA: remoteOID, noop: remoteOID == "",
-		})
 	}
 	return nil
 }
@@ -138,6 +121,13 @@ func (m *manager) planReleaseRemoteRefDeletion(ctx context.Context, plan *Releas
 func (m *manager) executeReleaseRefDeletion(ctx context.Context, step releaseCleanupStep) error {
 	switch step.kind {
 	case deleteReleaseRemoteRef:
+		sha, err := m.git.RemoteRefSHAAt(ctx, step.repoPath, step.remoteURL, step.branch)
+		if err != nil {
+			return err
+		}
+		if sha == "" {
+			return nil // already deleted on the remote
+		}
 		return m.git.DeleteRemoteRefIfUnchanged(ctx, step.repoPath, step.remoteURL, step.branch, step.expectedSHA)
 	case deleteReleaseLocalTag:
 		return m.git.DeleteTagIfUnchanged(ctx, step.repoPath, step.branch, step.expectedSHA)

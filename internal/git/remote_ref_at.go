@@ -23,10 +23,9 @@ func (c *CommandClient) RemoteRefSHAAt(ctx context.Context, repoPath, capturedRe
 	if !validRemoteRef(ref) || !validFullRef(strings.TrimSuffix(ref, "^{}")) {
 		return "", fmt.Errorf("invalid full remote ref %q", ref)
 	}
-	args, operand := pinnedRemoteArgs(repoPath, capturedRemoteURL)
-	out, err := c.execGit(ctx, append(args, "ls-remote", "--", operand, ref)...)
-	if err != nil {
-		return "", err
-	}
-	return parseRemoteRefSHA(out, ref)
+	return readRemoteRef(ctx, "url\x00"+repoPath+"\x00"+capturedRemoteURL, ref, func(flags []string, patterns ...string) (string, error) {
+		args, operand := pinnedRemoteArgs(repoPath, capturedRemoteURL)
+		args = append(append(append(args, "ls-remote"), flags...), "--", operand)
+		return c.execGit(ctx, append(args, patterns...)...)
+	})
 }

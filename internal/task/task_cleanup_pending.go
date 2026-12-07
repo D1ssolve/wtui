@@ -111,6 +111,7 @@ func (m *manager) emptyTaskLeftovers(ctx context.Context, id, taskDir string) (s
 }
 
 func (m *manager) planTaskCleanup(ctx context.Context, req TaskCleanupRequest, retry *TaskCleanupPlan) (TaskCleanupPlan, error) {
+	ctx = WithRemoteRefSnapshot(ctx)
 	p, err := m.buildTaskCleanupPlan(ctx, req, retry)
 	if err != nil || p.Blocked() {
 		return p, err
