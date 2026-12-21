@@ -461,6 +461,8 @@ func (p *TasksPanel) actionCmd(key string) (cmd tea.Cmd, handled bool) {
 		forTask(func(t domain.Task) tea.Msg { return PlanCloseTaskMsg{TaskID: t.ID} })
 	case "O":
 		forTask(func(t domain.Task) tea.Msg { return CodeWorkspaceTaskMsg{TaskID: t.ID, TaskDir: t.Dir} })
+	case "t":
+		forTask(func(t domain.Task) tea.Msg { return RexTaskMsg{TaskID: t.ID, TaskDir: t.Dir} })
 	case "V":
 		forTask(func(t domain.Task) tea.Msg { return ValidateTaskMsg{TaskID: t.ID} })
 	case "T":

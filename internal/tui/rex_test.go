@@ -1,0 +1,89 @@
+package tui
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/D1ssolve/wtui/internal/execerr"
+)
+
+func fakeRex(t *testing.T, sessions string, selectExit string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake rex uses a POSIX executable script")
+	}
+	dir := t.TempDir()
+	record := filepath.Join(dir, "calls.txt")
+	script := `#!/bin/sh
+echo "$PWD|$*" >> "$WTUI_TEST_REX_RECORD"
+case "$1" in
+  ls) printf '{"sessions":%s}' "$WTUI_TEST_REX_SESSIONS" ;;
+  new) printf '{"session_id":"session:created"}' ;;
+  do) echo "Rex.app is not accepting actions" >&2; exit "$WTUI_TEST_REX_SELECT_EXIT" ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("WTUI_TEST_REX_RECORD", record)
+	t.Setenv("WTUI_TEST_REX_SESSIONS", sessions)
+	t.Setenv("WTUI_TEST_REX_SELECT_EXIT", selectExit)
+	return record
+}
+
+func rexCalls(t *testing.T, record string) []string {
+	t.Helper()
+	data, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := strings.Split(strings.TrimSpace(string(data)), "\n")
+	for i, call := range calls {
+		_, args, _ := strings.Cut(call, "|")
+		calls[i] = args
+	}
+	return calls
+}
+
+func TestRexTaskCmd_SelectsExistingSessionWithoutCreating(t *testing.T) {
+	record := fakeRex(t, `[{"session_id":"session:other","label":"IN-2"},{"session_id":"session:existing","label":"IN-1"}]`, "0")
+
+	done := rexTaskCmd("IN-1", t.TempDir(), 7)().(CommandDoneMsg)
+
+	if done.Err != nil || done.Generation != 7 || done.Op != "Open Rex session for IN-1" {
+		t.Fatalf("done = %#v", done)
+	}
+	want := []string{"ls --json", "do session.select session_id=session:existing"}
+	if got := rexCalls(t, record); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("calls = %q, want %q", got, want)
+	}
+}
+
+func TestRexTaskCmd_CreatesMissingSessionInTaskDirectory(t *testing.T) {
+	record := fakeRex(t, `[{"session_id":"session:other","label":"IN-2"}]`, "0")
+	dir := filepath.Join(t.TempDir(), "task dir")
+
+	if done := rexTaskCmd("IN-1", dir, 7)().(CommandDoneMsg); done.Err != nil {
+		t.Fatal(done.Err)
+	}
+	want := []string{"ls --json", "new IN-1 -c " + dir + " --window Shell --json", "do session.select session_id=session:created"}
+	if got := rexCalls(t, record); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("calls = %q, want %q", got, want)
+	}
+}
+
+func TestRexTaskCmd_ReportsRexFailureWithStderr(t *testing.T) {
+	fakeRex(t, `[]`, "3")
+
+	done := rexTaskCmd("IN-1", t.TempDir(), 7)().(CommandDoneMsg)
+
+	var execErr *execerr.ExecError
+	if !errors.As(done.Err, &execErr) || execErr.ExitCode != 3 || !strings.Contains(execErr.Stderr, "not accepting actions") {
+		t.Fatalf("error = %v, want rex exit 3 with stderr", done.Err)
+	}
+}

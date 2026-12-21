@@ -541,6 +541,20 @@ func TestTasksPanel_KeyD_EmptyList_NoOp(t *testing.T) {
 	}
 }
 
+func TestTasksPanel_Keyt_EmitsRexTaskMsg(t *testing.T) {
+	p := NewTasksPanel(40, 20)
+	p.SetTasks(makeTasks("IN-001"))
+	p.SetFocused(true)
+
+	_, cmd := p.Update(sendKey("t"))
+	if cmd == nil {
+		t.Fatal("t key should return a cmd")
+	}
+	if got, want := cmd(), (RexTaskMsg{TaskID: "IN-001", TaskDir: "/tmp/.tasks/IN-001"}); got != want {
+		t.Fatalf("msg = %#v, want %#v", got, want)
+	}
+}
+
 func TestTasksPanel_KeyR_EmitsRiderTaskMsg(t *testing.T) {
 	p := NewTasksPanel(40, 20)
 	p.SetTasks(makeTasks("IN-001"))

@@ -40,6 +40,11 @@ type CodeWorkspaceTaskMsg struct {
 	TaskDir string
 }
 
+type RexTaskMsg struct {
+	TaskID  string
+	TaskDir string
+}
+
 type OpenSyncStrategyDialogMsg struct{ TaskID string }
 
 type OpenSyncServiceStrategyDialogMsg struct {

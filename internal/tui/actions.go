@@ -191,6 +191,7 @@ var actionRegistry = []action{
 		return panels.CanConvertHotfixTask(m.tasksPanel.SelectedTask(), m.flow)
 	}},
 	{scope: scopeTasks, keys: []string{"O"}, short: "editor", help: "Open selected task in configured editor", when: hasTask},
+	{scope: scopeTasks, keys: []string{"t"}, short: "rex", help: "Show the task's Rex session (created with a shell tab in the task directory)", when: hasTask},
 	{scope: scopeTasks, keys: []string{";"}, short: "shell", help: "Run shell command in selected task directory", when: hasTask},
 	{scope: scopeTasks, keys: []string{"/", "f"}, short: "filter", help: "Filter tasks"},
 	{scope: scopeTasks, keys: []string{"d"}, short: "cleanup", help: "Clean up selected task (no scan)", when: hasTask},

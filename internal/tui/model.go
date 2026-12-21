@@ -905,6 +905,12 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		m.outputPanel.AppendLine("Opening task " + msg.TaskID + " in " + m.cfg.Editor + " from " + msg.TaskDir + "...")
 		return m, tea.Batch(editorTaskCmd(m.cfg.Editor, msg.TaskID, msg.TaskDir, m.operationGeneration), m.spinner.Tick)
 
+	case panels.RexTaskMsg:
+		m.opRunning = true
+		m.operationGeneration++
+		m.outputPanel.AppendLine("Opening Rex session " + msg.TaskID + " in " + msg.TaskDir + "...")
+		return m, tea.Batch(rexTaskCmd(msg.TaskID, msg.TaskDir, m.operationGeneration), m.spinner.Tick)
+
 	case modal.RunPaletteItemMsg:
 		return m.runPaletteAction(msg.ID)
 

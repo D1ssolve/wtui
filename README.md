@@ -42,6 +42,7 @@ New in 0.20: Jira issues inside wtui. Press `J` to pick an issue from your saved
 - **Team defaults for MRs** - draft, labels, reviewers and assignees per task type or release ([`mr:`](docs/configuration.md#mr-policy)).
 - **AI where it saves time (optional)** - MR and release texts, `E` explains a failure and the next step, `wtui flow --draft "how your team works"` writes a validated `workflow:` block. Codex CLI by default, or Claude Code with `ai.provider: claude`.
 - **Focused workspaces** - a VS Code workspace per task, plus a .NET solution when the `dotnet` CLI is installed.
+- **Rex sessions** - `t` opens a [Rex](https://www.superlogical.com/rex) session named after the task, with a shell in the task directory, so you can follow the work from another device.
 
 ## Key terms
 
