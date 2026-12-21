@@ -911,6 +911,17 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		m.outputPanel.AppendLine("Opening Rex session " + msg.TaskID + " in " + msg.TaskDir + "...")
 		return m, tea.Batch(rexTaskCmd(msg.TaskID, msg.TaskDir, m.operationGeneration), m.spinner.Tick)
 
+	case panels.OpenTaskIssueMsg:
+		url := taskIssueURL(m.cfg, msg.TaskID, msg.Issue)
+		if url == "" {
+			m.outputPanel.AppendLine("Task " + msg.TaskID + " has no linked issue, and its ID is not a Jira key with issues.jira_url configured")
+			return m, nil
+		}
+		m.opRunning = true
+		m.operationGeneration++
+		m.outputPanel.AppendLine("Opening " + url + "...")
+		return m, tea.Batch(openURLCmd(url, "Open issue of "+msg.TaskID, m.operationGeneration), m.spinner.Tick)
+
 	case modal.RunPaletteItemMsg:
 		return m.runPaletteAction(msg.ID)
 

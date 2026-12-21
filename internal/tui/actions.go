@@ -192,6 +192,7 @@ var actionRegistry = []action{
 	}},
 	{scope: scopeTasks, keys: []string{"O"}, short: "editor", help: "Open selected task in configured editor", when: hasTask},
 	{scope: scopeTasks, keys: []string{"t"}, short: "rex", help: "Show the task's Rex session (created with a shell tab in the task directory)", when: hasTask},
+	{scope: scopeTasks, keys: []string{"B"}, short: "issue", help: "Open the task's issue in the browser: the linked issue, or the task ID as a Jira key via issues.jira_url", when: hasTask},
 	{scope: scopeTasks, keys: []string{";"}, short: "shell", help: "Run shell command in selected task directory", when: hasTask},
 	{scope: scopeTasks, keys: []string{"/", "f"}, short: "filter", help: "Filter tasks"},
 	{scope: scopeTasks, keys: []string{"d"}, short: "cleanup", help: "Clean up selected task (no scan)", when: hasTask},

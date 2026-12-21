@@ -555,6 +555,20 @@ func TestTasksPanel_Keyt_EmitsRexTaskMsg(t *testing.T) {
 	}
 }
 
+func TestTasksPanel_KeyB_EmitsOpenTaskIssueMsg(t *testing.T) {
+	p := NewTasksPanel(40, 20)
+	p.SetTasks(makeTasks("IN-001"))
+	p.SetFocused(true)
+
+	_, cmd := p.Update(sendKey("B"))
+	if cmd == nil {
+		t.Fatal("B key should return a cmd")
+	}
+	if got, ok := cmd().(OpenTaskIssueMsg); !ok || got.TaskID != "IN-001" {
+		t.Fatalf("msg = %#v, want OpenTaskIssueMsg for IN-001", got)
+	}
+}
+
 func TestTasksPanel_KeyR_EmitsRiderTaskMsg(t *testing.T) {
 	p := NewTasksPanel(40, 20)
 	p.SetTasks(makeTasks("IN-001"))

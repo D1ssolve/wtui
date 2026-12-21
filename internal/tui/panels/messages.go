@@ -1,6 +1,7 @@
 package panels
 
 import (
+	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/forge"
 )
 
@@ -43,6 +44,11 @@ type CodeWorkspaceTaskMsg struct {
 type RexTaskMsg struct {
 	TaskID  string
 	TaskDir string
+}
+
+type OpenTaskIssueMsg struct {
+	TaskID string
+	Issue  *domain.Issue
 }
 
 type OpenSyncStrategyDialogMsg struct{ TaskID string }
