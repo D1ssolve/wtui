@@ -109,6 +109,16 @@ func (m *manager) ForceTaskCleanup(ctx context.Context, taskID string, deleteRem
 			return result, err
 		}
 	}
+	// A task root that is itself a linked worktree must be unregistered, not only deleted.
+	if info, err := os.Lstat(filepath.Join(taskDir, ".git")); err == nil && info.Mode().IsRegular() {
+		commonDir, err := m.git.CommonDir(ctx, taskDir)
+		if err != nil {
+			return result, err
+		}
+		if err := m.git.RemoveWorktree(ctx, commonDir, taskDir, true); err != nil {
+			return result, err
+		}
+	}
 	if err := os.RemoveAll(taskDir); err != nil {
 		return result, err
 	}

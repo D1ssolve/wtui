@@ -45,6 +45,63 @@ func TestExecuteReleaseCleanup_SerialManifestLast(t *testing.T) {
 	}
 }
 
+type missingServiceResolver struct{}
+
+func (missingServiceResolver) Resolve(_ context.Context, token string) (string, error) {
+	return "", fmt.Errorf("service not found: %s", token)
+}
+func (missingServiceResolver) FindAll(context.Context) ([]domain.Repo, error) { return nil, nil }
+
+func TestExecuteReleaseCleanup_DeletedServiceRemovesOrphanedWorktrees(t *testing.T) {
+	mgr, gitMock := cleanupTestManager(t, "released")
+	repo := filepath.Join(mgr.cfg.RootDir, "svc")
+	if err := os.RemoveAll(repo); err != nil {
+		t.Fatal(err)
+	}
+	mgr.discoverer = missingServiceResolver{}
+	taskWorktree := filepath.Join(mgr.cfg.TasksRoot, "APP-1", "svc")
+	releaseWorktree := filepath.Join(filepath.Dir(mgr.releaseManifestPath("rel-1")), "services", "svc")
+	for _, path := range []string{taskWorktree, releaseWorktree} {
+		if err := os.WriteFile(filepath.Join(path, ".git"), []byte("gitdir: "+filepath.Join(repo, ".git", "worktrees", filepath.Base(path))+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	plan, err := mgr.PlanReleaseCleanup(t.Context(), "rel-1", DefaultReleaseCleanupSelection())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if blockers := plan.Preview().Blockers; len(blockers) != 0 {
+		t.Fatalf("blockers = %q", blockers)
+	}
+	if _, err := mgr.ExecuteReleaseCleanup(t.Context(), plan, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(mgr.cfg.TasksRoot, "APP-1"), filepath.Dir(mgr.releaseManifestPath("rel-1"))} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s still exists: %v", path, err)
+		}
+	}
+	if gitMock.deleteBranchCalls != 0 || len(gitMock.removeWorktreeCalls) != 0 {
+		t.Fatal("git mutated for a deleted repository")
+	}
+}
+
+func TestPlanReleaseCleanup_DeletedServiceBlocksOnForeignLeftover(t *testing.T) {
+	mgr, _ := cleanupTestManager(t, "released")
+	if err := os.RemoveAll(filepath.Join(mgr.cfg.RootDir, "svc")); err != nil {
+		t.Fatal(err)
+	}
+	mgr.discoverer = missingServiceResolver{}
+	plan, err := mgr.PlanReleaseCleanup(t.Context(), "rel-1", DefaultReleaseCleanupSelection())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Preview().Blockers) == 0 {
+		t.Fatal("leftover directory without a worktree marker planned for removal")
+	}
+}
+
 func TestExecuteReleaseCleanup_StopsOnFirstFailureAndPreservesManifest(t *testing.T) {
 	mgr, gitMock := cleanupTestManager(t, "released")
 	plan, err := mgr.PlanReleaseCleanup(t.Context(), "rel-1", DefaultReleaseCleanupSelection())

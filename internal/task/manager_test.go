@@ -1378,6 +1378,42 @@ func TestListServices_ChecksDirtyAndAheadBehind(t *testing.T) {
 	}
 }
 
+func TestListServices_SkipsStandaloneRepoAndCheckoutContent(t *testing.T) {
+	rootDir := t.TempDir()
+	tasksRoot := filepath.Join(rootDir, ".tasks")
+	for _, dir := range []string{"MIXED/service-a", "MIXED/standalone/.git", "ROOT/.qa"} {
+		if err := os.MkdirAll(filepath.Join(tasksRoot, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The ROOT task directory is itself a linked worktree checkout.
+	if err := os.WriteFile(filepath.Join(tasksRoot, "ROOT", ".git"), []byte("gitdir: elsewhere\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repoCommon := filepath.Join(rootDir, "service-a", ".git")
+	gitMock := &mockGitClient{commonDirFn: func(path string) (string, error) {
+		if filepath.Base(path) == "standalone" {
+			return filepath.Join(path, ".git"), nil
+		}
+		return repoCommon, nil
+	}}
+	mgr := newTestManager(t, tasksRoot, rootDir, gitMock)
+
+	for task, want := range map[string][]string{"MIXED": {"service-a"}, "ROOT": nil} {
+		services, err := mgr.ListServices(context.Background(), task)
+		if err != nil {
+			t.Fatalf("ListServices(%s) error: %v", task, err)
+		}
+		var got []string
+		for _, svc := range services {
+			got = append(got, svc.Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("ListServices(%s) = %v, want %v", task, got, want)
+		}
+	}
+}
+
 func TestValidateTaskID(t *testing.T) {
 	tests := []struct {
 		id      string

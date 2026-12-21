@@ -249,6 +249,56 @@ func TestPlanReleaseCleanup_MRSquashManifestUsesSourceLeaseAndIntegratedAncestry
 	}
 }
 
+func TestPlanReleaseCleanup_ReleaseBranchAdvancedToMergedProductionMRHead(t *testing.T) {
+	const fixSHA = "dddddddddddddddddddddddddddddddddddddddd"
+	for _, tc := range []struct {
+		state       string
+		wantBlocked bool
+	}{{"merged", false}, {"opened", true}} {
+		t.Run(tc.state, func(t *testing.T) {
+			mgr, gitMock := cleanupTestManager(t, domain.ReleaseStatusReleased)
+			release, err := mgr.loadReleaseManifest("rel-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			release.Services[0].ProductionMR = &domain.ProductionMRRef{Number: 1, SourceSHA: fixSHA, State: tc.state}
+			if _, err := mgr.writeReleaseManifest(release); err != nil {
+				t.Fatal(err)
+			}
+			resolve, remote := gitMock.resolveRefFn, gitMock.remoteRefSHAFn
+			gitMock.resolveRefFn = func(repo, ref string) (string, error) {
+				if ref == "refs/heads/release/1.0.0" {
+					return fixSHA, nil
+				}
+				return resolve(repo, ref)
+			}
+			gitMock.remoteRefSHAFn = func(repo, ref string) (string, error) {
+				if ref == "refs/heads/release/1.0.0" {
+					return fixSHA, nil
+				}
+				return remote(repo, ref)
+			}
+			gitMock.listWorktreesRes[1].HEAD = fixSHA
+
+			plan, err := mgr.PlanReleaseCleanup(t.Context(), "rel-1", ReleaseCleanupSelection{RemoveRelease: true, DeleteLocalReleaseBranches: true, DeleteRemoteReleaseBranches: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if blocked := len(plan.Preview().Blockers) != 0; blocked != tc.wantBlocked {
+				t.Fatalf("blockers = %v, want blocked %v", plan.Preview().Blockers, tc.wantBlocked)
+			}
+			if tc.wantBlocked {
+				return
+			}
+			for _, step := range plan.steps {
+				if step.branch == "release/1.0.0" && step.expectedSHA != fixSHA {
+					t.Fatalf("step %q lease = %q, want production MR head", step.description, step.expectedSHA)
+				}
+			}
+		})
+	}
+}
+
 func TestPlanReleaseCleanup_PartialMRManifestBlocksWithoutFallback(t *testing.T) {
 	mgr, _ := cleanupTestManager(t, domain.ReleaseStatusReleased)
 	release, err := mgr.loadReleaseManifest("rel-1")

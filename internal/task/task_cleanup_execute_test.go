@@ -450,6 +450,30 @@ func TestForceTaskCleanup_RemovesDirtyTaskWithoutPlanProof(t *testing.T) {
 	}
 }
 
+func TestForceTaskCleanup_TaskRootWorktreeIsUnregistered(t *testing.T) {
+	mgr, gitMock := taskCleanupTestManager(t)
+	taskDir := filepath.Join(mgr.cfg.TasksRoot, "APP-1")
+	if err := os.RemoveAll(filepath.Join(taskDir, "svc")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(taskDir, ".qa"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(taskDir, ".git"), []byte("gitdir: elsewhere\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := mgr.ForceTaskCleanup(t.Context(), "APP-1", false, nil); err != nil {
+		t.Fatalf("ForceTaskCleanup() error: %v", err)
+	}
+	if len(gitMock.removeWorktreeCalls) != 1 || gitMock.removeWorktreeCalls[0].WorktreePath != taskDir || !gitMock.removeWorktreeCalls[0].Force {
+		t.Fatalf("force worktree calls = %+v, want one forced removal of %s", gitMock.removeWorktreeCalls, taskDir)
+	}
+	if _, err := os.Stat(taskDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("task directory still exists: %v", err)
+	}
+}
+
 func TestExecuteTaskCleanup_GitStepFailureReportsNoRemoteCandidates(t *testing.T) {
 	mgr, gitMock, plan := setupExecutableTaskCleanup(t)
 	gitMock.removeWorktreeFn = func(_, _ string, _ bool) error { return errors.New("remove worktree failed") }

@@ -251,12 +251,25 @@ func (m *manager) inspectServiceDir(ctx context.Context, cache *gitCache, taskDi
 		}, true
 	}
 
+	// When the task root is itself a checkout, its plain folders (e.g. .qa) are content, not services.
+	if _, err := os.Lstat(filepath.Join(taskDir, ".git")); err == nil {
+		if _, err := os.Lstat(filepath.Join(subdirPath, ".git")); err != nil {
+			return domain.Service{}, false
+		}
+	}
+
 	commonDir, cdErr := m.git.CommonDir(ctx, subdirPath)
 	if cdErr != nil {
 		m.logger.DebugContext(ctx, "skipping non-git directory",
 			slog.String("dir", subdirPath),
 			slog.String("reason", cdErr.Error()),
 		)
+		return domain.Service{}, false
+	}
+
+	// A standalone clone is its own main working tree: wtui did not create it and git worktree remove refuses it.
+	if samePath(filepath.Dir(commonDir), subdirPath) {
+		m.logger.DebugContext(ctx, "skipping standalone repository", slog.String("dir", subdirPath))
 		return domain.Service{}, false
 	}
 

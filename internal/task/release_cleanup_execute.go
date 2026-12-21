@@ -122,6 +122,11 @@ func (m *manager) executeReleaseCleanupStep(ctx context.Context, plan ReleaseCle
 	case cleanupReleaseWorktree, cleanupTaskWorktree:
 		_, err := m.removeCleanupWorktree(ctx, step, plan.preview.Selection.Force)
 		return err
+	case cleanupOrphanWorktree:
+		if !orphanedWorktreeOf(step.path, step.repoPath) {
+			return fmt.Errorf("%s is no longer a worktree of deleted repository %s", step.path, step.repoPath)
+		}
+		return os.RemoveAll(step.path)
 	case cleanupTaskDirectory:
 		if !pathWithin(m.cfg.TasksRoot, step.path) {
 			return fmt.Errorf("task directory %s outside task ownership", step.path)
@@ -303,7 +308,7 @@ func (m *manager) recheckCleanupTargets(ctx context.Context, step releaseCleanup
 
 func (m *manager) ensureNoRegisteredWorktreeBelow(ctx context.Context, root string, steps []releaseCleanupStep) error {
 	for _, step := range steps {
-		if step.repoPath == "" {
+		if step.repoPath == "" || step.kind == cleanupOrphanWorktree {
 			continue
 		}
 		entries, err := m.git.ListWorktrees(ctx, step.repoPath)

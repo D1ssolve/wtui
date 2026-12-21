@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -60,6 +61,7 @@ type releaseCleanupStepKind uint8
 const (
 	cleanupReleaseWorktree releaseCleanupStepKind = iota
 	cleanupTaskWorktree
+	cleanupOrphanWorktree
 	cleanupTaskDirectory
 	cleanupLocalTaskBranch
 	cleanupLocalReleaseBranch
@@ -142,6 +144,9 @@ func (m *manager) PlanReleaseCleanup(ctx context.Context, releaseID string, sele
 		return plan, err
 	}
 	for _, svc := range release.Services {
+		if releaseServiceRepoGone(svc) {
+			continue
+		}
 		reason, err := m.releaseRemoteMismatch(ctx, release, svc)
 		if err != nil {
 			return plan, err
@@ -211,6 +216,10 @@ func (m *manager) planReleaseCleanup(ctx context.Context, releaseID string, sele
 		}
 		resolvedRepo, resolveErr := m.discoverer.Resolve(ctx, svc.Name)
 		if resolveErr != nil {
+			if releaseServiceRepoGone(svc) {
+				plan.preview.Services = append(plan.preview.Services, planDeletedReleaseService(&plan, releaseDir, m.cfg.TasksRoot, svc, selection))
+				continue
+			}
 			return plan, fmt.Errorf("cleanup resolve service %s: %w", svc.Name, resolveErr)
 		}
 		if !samePath(resolvedRepo, svc.RepoPath) {
@@ -247,7 +256,7 @@ func (m *manager) planReleaseCleanup(ctx context.Context, releaseID string, sele
 
 		if selection.RemoveRelease {
 			paths := []struct{ path, branch, sha string }{
-				{svc.ReleaseWorktreePath, svc.ReleaseBranch, svc.ReleaseSHA},
+				{svc.ReleaseWorktreePath, svc.ReleaseBranch, releaseBranchIdentity(svc)},
 				{svc.IntegrationWorktreePath, "", svc.PostIntegrationSHA},
 			}
 			for _, target := range paths {
@@ -328,6 +337,66 @@ func (m *manager) planReleaseCleanup(ctx context.Context, releaseID string, sele
 	plan.repoPaths = slices.Compact(plan.repoPaths)
 	plan.finishFingerprint()
 	return plan, nil
+}
+
+// releaseServiceRepoGone reports that the service repository was deleted after the release:
+// its branches and tags went with it, so only leftover worktree directories remain.
+func releaseServiceRepoGone(svc domain.ReleaseService) bool {
+	_, err := os.Lstat(svc.RepoPath)
+	return svc.RepoPath != "" && errors.Is(err, os.ErrNotExist)
+}
+
+// planDeletedReleaseService plans removal of the worktree directories a deleted service left
+// behind; a leftover path that is not a worktree of that repository blocks cleanup.
+func planDeletedReleaseService(plan *ReleaseCleanupPlan, releaseDir, tasksRoot string, svc domain.ReleaseService, selection ReleaseCleanupSelection) ReleaseCleanupServicePreview {
+	preview := ReleaseCleanupServicePreview{Name: svc.Name, RepoPath: svc.RepoPath}
+	var paths []string
+	if selection.RemoveRelease {
+		for _, path := range []string{svc.ReleaseWorktreePath, svc.IntegrationWorktreePath} {
+			if path == "" {
+				continue
+			}
+			if !validReleaseWorktreePath(releaseDir, svc.Name, path) {
+				plan.block("service %s release worktree path outside ownership", svc.Name)
+				continue
+			}
+			paths = append(paths, path)
+		}
+	}
+	if selection.RemoveTasks {
+		for _, fb := range svc.FeatureBranches {
+			expectedPath := filepath.Join(tasksRoot, fb.TaskID, svc.Name)
+			if !samePath(fb.WorktreePath, expectedPath) {
+				plan.block("task %s service %s worktree path mismatch", fb.TaskID, svc.Name)
+				continue
+			}
+			paths = append(paths, expectedPath)
+		}
+	}
+	for _, path := range paths {
+		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if !orphanedWorktreeOf(path, svc.RepoPath) {
+			plan.block("service %s was deleted (%s no longer exists), but %s is not its worktree; remove it manually", svc.Name, svc.RepoPath, path)
+			continue
+		}
+		preview.Worktrees = append(preview.Worktrees, path)
+		plan.steps = append(plan.steps, releaseCleanupStep{kind: cleanupOrphanWorktree, description: "remove worktree " + path + " of deleted service " + svc.Name, repoPath: svc.RepoPath, path: path})
+	}
+	return preview
+}
+
+// orphanedWorktreeOf reports whether path is a worktree directory of the deleted repository
+// repo: its .git file points into repo, and repo no longer exists.
+func orphanedWorktreeOf(path, repo string) bool {
+	if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+		return false
+	}
+	data, err := os.ReadFile(filepath.Join(path, ".git"))
+	gitdir, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir: ")
+	_, repoErr := os.Lstat(repo)
+	return err == nil && ok && pathWithin(repo, gitdir) && errors.Is(repoErr, os.ErrNotExist)
 }
 
 func validateCleanupMappings(plan cleanupPlanBlocker, tasksRoot string, release domain.Release) ([]string, map[string]map[string]bool) {
@@ -508,7 +577,18 @@ func (m *manager) cleanupTaskMergeTargetRefs(service, branch string) []string {
 	return []string{"refs/heads/" + resolvedIntegrationBranch(m.flow)}
 }
 
+// releaseBranchIdentity returns the SHA the release branch tip must match: the merged
+// production MR source head when commits landed on the release branch after prepare,
+// otherwise the prepared release SHA.
+func releaseBranchIdentity(svc domain.ReleaseService) string {
+	if mr := svc.ProductionMR; mr != nil && mr.State == "merged" && mr.SourceSHA != "" {
+		return mr.SourceSHA
+	}
+	return svc.ReleaseSHA
+}
+
 func (m *manager) validateCleanupReleaseBranch(ctx context.Context, plan *ReleaseCleanupPlan, svc domain.ReleaseService, selection ReleaseCleanupSelection) error {
+	leaseSHA := releaseBranchIdentity(svc)
 	wantReleaseBranch := releaseBranchName(m.flow, svc.Version)
 	if svc.ReleaseBranch != wantReleaseBranch || m.cleanupReleaseBranchProtected(svc.ReleaseBranch) {
 		plan.block("release branch %s does not match resolved release branch %s", svc.ReleaseBranch, wantReleaseBranch)
@@ -522,7 +602,7 @@ func (m *manager) validateCleanupReleaseBranch(ctx context.Context, plan *Releas
 		if e != nil {
 			return e
 		}
-		if sha != svc.ReleaseSHA {
+		if sha != leaseSHA {
 			plan.block("local release branch %s moved", svc.ReleaseBranch)
 		}
 	}
@@ -530,18 +610,18 @@ func (m *manager) validateCleanupReleaseBranch(ctx context.Context, plan *Releas
 	if err != nil {
 		return err
 	}
-	if remoteSHA != "" && remoteSHA != svc.ReleaseSHA {
+	if remoteSHA != "" && remoteSHA != leaseSHA {
 		plan.block("remote release branch %s moved", svc.ReleaseBranch)
 	}
-	targets, err := m.resolveCleanupTargets(ctx, plan, svc.RepoPath, []string{"refs/heads/" + resolvedIntegrationBranch(m.flow)}, svc.ReleaseSHA, "release branch "+svc.ReleaseBranch)
+	targets, err := m.resolveCleanupTargets(ctx, plan, svc.RepoPath, []string{"refs/heads/" + resolvedIntegrationBranch(m.flow)}, leaseSHA, "release branch "+svc.ReleaseBranch)
 	if err != nil {
 		return err
 	}
 	if selection.DeleteLocalReleaseBranches {
-		plan.steps = append(plan.steps, releaseCleanupStep{kind: cleanupLocalReleaseBranch, description: deleteLocalBranchReason("local release", svc.ReleaseBranch), repoPath: svc.RepoPath, branch: svc.ReleaseBranch, expectedSHA: svc.ReleaseSHA, noop: !local, targets: targets})
+		plan.steps = append(plan.steps, releaseCleanupStep{kind: cleanupLocalReleaseBranch, description: deleteLocalBranchReason("local release", svc.ReleaseBranch), repoPath: svc.RepoPath, branch: svc.ReleaseBranch, expectedSHA: leaseSHA, noop: !local, targets: targets})
 	}
 	if selection.DeleteRemoteReleaseBranches {
-		plan.steps = append(plan.steps, releaseCleanupStep{kind: cleanupRemoteReleaseBranch, description: "delete remote release branch " + svc.ReleaseBranch, repoPath: svc.RepoPath, branch: svc.ReleaseBranch, expectedSHA: svc.ReleaseSHA, noop: remoteSHA == "", targets: targets})
+		plan.steps = append(plan.steps, releaseCleanupStep{kind: cleanupRemoteReleaseBranch, description: "delete remote release branch " + svc.ReleaseBranch, repoPath: svc.RepoPath, branch: svc.ReleaseBranch, expectedSHA: leaseSHA, noop: remoteSHA == "", targets: targets})
 	}
 	return nil
 }
