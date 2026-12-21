@@ -24,10 +24,10 @@ func NewTaskValidator(gitClient git.Client) *TaskValidator {
 
 func (v *TaskValidator) ValidateTask(ctx context.Context, taskID string, services []domain.Service, cfg *config.ValidationConfig) (domain.TaskValidation, error) {
 	result := domain.TaskValidation{
-		TaskID:    taskID,
-		Services:  make([]domain.ServiceValidation, len(services)),
-		AllClean:  true,
-		Blocking:  false,
+		TaskID:   taskID,
+		Services: make([]domain.ServiceValidation, len(services)),
+		AllClean: true,
+		Blocking: false,
 	}
 
 	concurrency := defaultValidationConcurrency
