@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/logutil"
 	"github.com/D1ssolve/wtui/internal/tui/panels"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 type stalledValidationManager struct {
@@ -56,19 +56,19 @@ func TestStandaloneValidationEscCancelsSelectedRead(t *testing.T) {
 	if id := logutil.TaskIDFromContext(managerCtx); id != "T-14" {
 		t.Fatalf("log task ID = %q, want T-14", id)
 	}
-	model, _ = model.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	if !strings.Contains(model.View(), "[y/N]") {
+	model, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if !strings.Contains(model.View().Content, "[y/N]") {
 		t.Fatal("standalone validation did not offer Esc confirmation")
 	}
 	model, _ = model.Update(ValidationResultMsg{Generation: 0, Validation: domain.TaskValidation{TaskID: "old"}})
-	if !strings.Contains(model.View(), "[y/N]") {
+	if !strings.Contains(model.View().Content, "[y/N]") {
 		t.Fatal("stale validation result dismissed the current confirmation")
 	}
 	model, _ = model.Update(sendKey("n"))
-	if managerCtx.Err() != nil || strings.Contains(model.View(), "[y/N]") {
+	if managerCtx.Err() != nil || strings.Contains(model.View().Content, "[y/N]") {
 		t.Fatal("declining must dismiss confirmation without interrupting the read")
 	}
-	model, _ = model.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	model, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	model, _ = model.Update(sendKey("y"))
 	select {
 	case msg := <-done:

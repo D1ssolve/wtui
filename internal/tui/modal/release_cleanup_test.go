@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/D1ssolve/wtui/internal/task"
 )
@@ -53,7 +53,7 @@ func TestReleaseCleanupChecklist_ExposesRemoteBranchDeletionToggles(t *testing.T
 
 func TestReleaseDeletionChecklist_PreservesFixedScopeAndBlockers(t *testing.T) {
 	m := NewReleaseCleanupChecklistModal(cleanupPreview(task.ReleaseDeletionSelection(), "api worktree is dirty"))
-	for _, key := range []tea.KeyMsg{sendKey("j"), sendKey(" "), sendKey("k")} {
+	for _, key := range []tea.KeyPressMsg{sendKey("j"), sendKey(" "), sendKey("k")} {
 		m.Update(key)
 	}
 	if m.Selection() != task.ReleaseDeletionSelection() {

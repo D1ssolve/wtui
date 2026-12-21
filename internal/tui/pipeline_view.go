@@ -1,11 +1,12 @@
 package tui
 
 import (
+	"image/color"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/forge"
@@ -21,7 +22,7 @@ type PipelineView struct {
 }
 
 func NewPipelineView(serviceName string, pipeline forge.PipelineStatus, width, height int) *PipelineView {
-	vp := viewport.New(max(1, width-4), max(1, height-4))
+	vp := viewport.New(viewport.WithWidth(max(1, width-4)), viewport.WithHeight(max(1, height-4)))
 	v := &PipelineView{serviceName: serviceName, pipeline: pipeline, viewport: vp, termW: width, termH: height}
 	v.rebuildContent()
 	return v
@@ -30,13 +31,13 @@ func NewPipelineView(serviceName string, pipeline forge.PipelineStatus, width, h
 func (v *PipelineView) SetSize(width, height int) {
 	v.termW = width
 	v.termH = height
-	v.viewport.Width = max(1, width-4)
-	v.viewport.Height = max(1, height-4)
+	v.viewport.SetWidth(max(1, width-4))
+	v.viewport.SetHeight(max(1, height-4))
 	v.rebuildContent()
 }
 
 func (v *PipelineView) Update(msg tea.Msg) (*PipelineView, tea.Cmd) {
-	if msg, ok := msg.(tea.KeyMsg); ok {
+	if msg, ok := msg.(tea.KeyPressMsg); ok {
 		switch msg.String() {
 		case "j", "down":
 			v.viewport.ScrollDown(1)
@@ -45,10 +46,10 @@ func (v *PipelineView) Update(msg tea.Msg) (*PipelineView, tea.Cmd) {
 			v.viewport.ScrollUp(1)
 			return v, nil
 		case "pgdown":
-			v.viewport.ScrollDown(v.viewport.Height)
+			v.viewport.ScrollDown(v.viewport.Height())
 			return v, nil
 		case "pgup":
-			v.viewport.ScrollUp(v.viewport.Height)
+			v.viewport.ScrollUp(v.viewport.Height())
 			return v, nil
 		case "g", "home":
 			v.viewport.GotoTop()
@@ -71,8 +72,8 @@ func (v *PipelineView) View() string {
 	hint := theme.HintLine("[j/k] scroll  [g/G] top/bottom  [Esc] back")
 	content := lipgloss.JoinVertical(lipgloss.Left, title+service+status, v.viewport.View(), hint)
 	boxed := theme.FocusedGlassBorder(theme.Primary).
-		Width(max(1, v.termW-4)).
-		Height(max(1, v.termH-2)).
+		Width(max(3, v.termW-2)).
+		Height(max(3, v.termH)).
 		Padding(0, 1).
 		Render(content)
 	return lipgloss.Place(v.termW, v.termH, lipgloss.Left, lipgloss.Top, boxed)
@@ -84,7 +85,7 @@ func (v *PipelineView) rebuildContent() {
 	if v.pipeline.URL != "" {
 		meta = append(meta, v.pipeline.URL)
 	}
-	lines = append(lines, lipgloss.NewStyle().Foreground(theme.TextMuted).Render(ansi.Truncate(strings.Join(meta, "  |  "), v.viewport.Width, "…")), "")
+	lines = append(lines, lipgloss.NewStyle().Foreground(theme.TextMuted).Render(ansi.Truncate(strings.Join(meta, "  |  "), v.viewport.Width(), "…")), "")
 
 	if len(v.pipeline.Jobs) == 0 {
 		lines = append(lines, lipgloss.NewStyle().Foreground(theme.TextMuted).Render("No pipeline jobs found."))
@@ -122,7 +123,7 @@ func (v *PipelineView) rebuildContent() {
 			stageLines = append(stageLines, "  "+state+"  "+name)
 		}
 		card := theme.GlassBorder(color).
-			Width(max(1, v.viewport.Width-4)).
+			Width(max(3, v.viewport.Width()-2)).
 			Padding(0, 1).
 			Render(strings.Join(stageLines, "\n"))
 		lines = append(lines, card, "")
@@ -152,7 +153,7 @@ func stageStatus(jobs []forge.PipelineJob) string {
 	return status
 }
 
-func pipelineStatusStyle(status string) (string, lipgloss.TerminalColor) {
+func pipelineStatusStyle(status string) (string, color.Color) {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "success":
 		return "✓", theme.Success

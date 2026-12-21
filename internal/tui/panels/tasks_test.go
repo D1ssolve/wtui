@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/bubbles/key"
-	"github.com/charmbracelet/bubbles/list"
-	"github.com/charmbracelet/bubbles/paginator"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/list"
+	"charm.land/bubbles/v2/paginator"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/gitflow"
@@ -58,12 +58,20 @@ func makeFlow(types ...gitflow.BranchType) *gitflow.ResolvedGitFlow {
 	return &gitflow.ResolvedGitFlow{DefaultBranchType: gitflow.BranchTypeFeature, BranchTypes: bt}
 }
 
-func sendKey(key string) tea.KeyMsg {
-	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)}
+func sendKey(key string) tea.KeyPressMsg {
+	runes := []rune(key)
+	if len(runes) != 1 {
+		return tea.KeyPressMsg{Code: tea.KeyExtended, Text: key}
+	}
+	r := runes[0]
+	if r >= 'A' && r <= 'Z' {
+		return tea.KeyPressMsg{Code: r + ('a' - 'A'), ShiftedCode: r, Mod: tea.ModShift, Text: key}
+	}
+	return tea.KeyPressMsg{Code: r, Text: key}
 }
 
-func sendSpecialKey(t tea.KeyType) tea.KeyMsg {
-	return tea.KeyMsg{Type: t}
+func sendSpecialKey(t rune) tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: t}
 }
 
 func TestTasksPanel_NewEmpty(t *testing.T) {
@@ -241,7 +249,7 @@ func TestTasksPanel_KeyEnter_EmitsFocusServicesMsg(t *testing.T) {
 	p.SetTasks(makeTasks("IN-001"))
 	p.SetFocused(true)
 
-	_, cmd := p.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := p.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("Enter should return a cmd")
 	}
@@ -259,7 +267,7 @@ func TestTasksPanel_KeyEnter_EmptyList_NoOp(t *testing.T) {
 	p := NewTasksPanel(40, 20)
 	p.SetFocused(true)
 
-	_, cmd := p.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := p.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd != nil {
 		t.Error("Enter on empty list should return nil cmd")
 	}

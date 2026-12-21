@@ -3,7 +3,7 @@ package modal
 import (
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 func TestCommandPalette_FuzzyFilterAndEnterReturnsItemID(t *testing.T) {
@@ -12,12 +12,12 @@ func TestCommandPalette_FuzzyFilterAndEnterReturnsItemID(t *testing.T) {
 		{ID: 7, Scope: "Releases", Key: "N", Label: "Create release from tasks"},
 	})
 	for _, r := range "crel" {
-		_, _ = p.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		_, _ = p.Update(sendKey(string(r)))
 	}
 	if len(p.matches) != 1 {
 		t.Fatalf("matches = %d, want 1", len(p.matches))
 	}
-	_, cmd := p.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := p.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if got, ok := cmd().(RunPaletteItemMsg); !ok || got.ID != 7 {
 		t.Fatalf("enter = %#v, want RunPaletteItemMsg{ID: 7}", cmd())
 	}
@@ -26,9 +26,9 @@ func TestCommandPalette_FuzzyFilterAndEnterReturnsItemID(t *testing.T) {
 func TestCommandPalette_NoMatchEnterDoesNothing(t *testing.T) {
 	p := NewCommandPalette([]PaletteItem{{ID: 1, Label: "Init"}})
 	for _, r := range "zzz" {
-		_, _ = p.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		_, _ = p.Update(sendKey(string(r)))
 	}
-	if _, cmd := p.Update(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil {
+	if _, cmd := p.Update(tea.KeyPressMsg{Code: tea.KeyEnter}); cmd != nil {
 		t.Fatalf("enter without matches must not run, got %T", cmd())
 	}
 }

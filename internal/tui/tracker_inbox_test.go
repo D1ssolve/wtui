@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/D1ssolve/wtui/internal/config"
 	"github.com/D1ssolve/wtui/internal/gitflow"
@@ -53,7 +53,7 @@ func TestTrackerInbox_JThenDetailsThenEnter_PrefillsInitDialog(t *testing.T) {
 		t.Fatalf("modal = %T, want the issue details", m.modal)
 	}
 
-	updated, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = runCmd(t, updated.(Model), cmd)
 	dialog, ok := m.modal.(*modal.InitDialog)
 	if !ok {
@@ -76,7 +76,7 @@ func TestTrackerInbox_Tab_SwitchesFilter(t *testing.T) {
 		t.Fatalf("inbox header does not mark the first filter:\n%s", v)
 	}
 
-	updated, cmd = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	updated, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	m = runCmd(t, updated.(Model), cmd)
 	m = runCmd(t, m, func() tea.Msg { return trackerIssuesCmd(mgr, 1, "assignee = me")() })
 	if v := m.modal.View(); !strings.Contains(v, "[Mine]") {

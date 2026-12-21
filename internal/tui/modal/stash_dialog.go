@@ -5,8 +5,8 @@ import (
 	"github.com/D1ssolve/wtui/internal/tui/theme"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 type StashDialog struct {
@@ -68,7 +68,7 @@ func (d *StashDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
 	options := stashOptions(d.pop)
 
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "up", "k":
 			if d.selectedIndex > 0 {

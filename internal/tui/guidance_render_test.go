@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/D1ssolve/wtui/internal/app"
 	"github.com/D1ssolve/wtui/internal/domain"
@@ -76,7 +76,7 @@ func requireVisibleLogin(t *testing.T, err error, command string) {
 	t.Helper()
 	m := sendWindowSize(newTestModel(t, &mockManager{}), 120, 48)
 	updated, _ := m.Update(ForgeResultMsg{Op: "list_issues", ServiceName: "api", Err: err})
-	view := stripANSIForModel(updated.View())
+	view := stripANSIForModel(updated.View().Content)
 	if strings.Count(view, command) != 1 || strings.Count(view, " auth login") != 1 {
 		t.Errorf("120x48: want exactly one login command %q, without another provider:\n%s", command, updated.(Model).outputPanel.View())
 	}
@@ -101,13 +101,13 @@ func TestFailure_DefaultAssistantMissingOpensOriginalLog(t *testing.T) {
 	m = sendWindowSize(m, 120, 48)
 
 	updated, _ := m.Update(LoadFailedMsg{Op: "Load tasks", Err: errors.New("fixture tasks root is unreadable")})
-	view := stripANSIForModel(updated.View())
+	view := stripANSIForModel(updated.View().Content)
 	if !strings.Contains(view, "Next: Press L") || strings.Contains(view, "Next: Press E") {
 		t.Fatalf("expected the log key with no Codex executable:\n%s", updated.(Model).outputPanel.View())
 	}
 	updated, _ = updated.Update(sendKey("L"))
-	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyTab})
-	if view := stripANSIForModel(updated.View()); !strings.Contains(view, "Logs / Application") || !strings.Contains(view, "fixture tasks root is unreadable") {
+	updated, _ = updated.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if view := stripANSIForModel(updated.View().Content); !strings.Contains(view, "Logs / Application") || !strings.Contains(view, "fixture tasks root is unreadable") {
 		t.Fatalf("recommended key did not reveal the original diagnostic:\n%s", view)
 	}
 }
@@ -130,7 +130,7 @@ func TestReleaseMergeFailure_RetryActionVisibleWith34Services(t *testing.T) {
 		Release: domain.Release{ID: "rel-34", Status: domain.ReleaseStatusAwaitingMasterMerge},
 		Result:  result,
 	})
-	view := stripANSIForModel(updated.View())
+	view := stripANSIForModel(updated.View().Content)
 	for _, name := range result.Failed {
 		if n := strings.Count(view, name+": production MR is not recorded"); n != 1 {
 			t.Errorf("rendered %s cause %d times; want one", name, n)
@@ -189,7 +189,7 @@ func TestFailure_RecommendedKeyWorksFromItsContext(t *testing.T) {
 			if view := stripANSIForModel(m.outputPanel.View()); !strings.Contains(view, "Next: Press Esc") || !strings.Contains(view, tc.wantNext) {
 				t.Fatalf("recovery keys Esc, L not visible:\n%s", view)
 			}
-			updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+			updated, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 			m = updated.(Model)
 			if m.modal != nil && cmd != nil {
 				closeMsg, ok := cmd().(modal.CloseModalMsg)

@@ -3,9 +3,10 @@ package modal
 import (
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/cellbuf"
 
 	"github.com/D1ssolve/wtui/internal/tui/theme"
 )
@@ -18,7 +19,7 @@ type Modal interface {
 	SetTerminalSize(width, height int)
 }
 
-const (
+var (
 	modalColorBorder  = theme.Primary
 	modalColorDim     = theme.TextMuted
 	modalColorNormal  = theme.Text
@@ -30,7 +31,7 @@ const (
 
 func boxStyle(innerWidth int) lipgloss.Style {
 	return theme.FocusedGlassBorder(modalColorBorder).
-		Width(innerWidth).
+		Width(innerWidth+2).
 		Padding(0, 1)
 }
 
@@ -48,6 +49,9 @@ func wrappedHeight(s string, width int) int {
 func OverlayView(content string, termW, termH int) string {
 	width := min(max(termW*50/100, 50), max(termW-4, 1))
 	height := min(max(termH*70/100, 10), termH-2)
-	boxed := boxStyle(width).Height(height).Render(content)
+	// Keep keycap padding with its label: Lip Gloss v2 wraps styled spaces as ordinary breaks.
+	style := boxStyle(width).Height(height + 2)
+	content = cellbuf.Wrap(content, width-style.GetHorizontalPadding(), "")
+	boxed := style.Render(content)
 	return lipgloss.Place(termW, termH, lipgloss.Center, lipgloss.Center, boxed)
 }

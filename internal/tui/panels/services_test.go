@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/bubbles/list"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/list"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/forge"
@@ -185,7 +185,7 @@ func TestServicesPanel_KeyEnter_WhenLazygitAvailable_EmitsOpenLazygitServiceMsg(
 	p.SetServices(tid, svcs)
 	p.SetFocused(true)
 
-	_, cmd := p.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := p.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("enter key should return a cmd when lazygit is available")
 	}
@@ -215,7 +215,7 @@ func TestServicesPanel_KeyEnter_WhenLazygitAvailableNoServiceSelected_EmitsNoSel
 	p.SetServices("IN-001", nil)
 	p.SetFocused(true)
 
-	_, cmd := p.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := p.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("enter key should return a cmd when lazygit is available but no service is selected")
 	}
@@ -242,7 +242,7 @@ func TestServicesPanel_KeyEnter_WhenLazygitUnavailable_EmitsNoLazygitMessage(t *
 	p.SetServices(tid, svcs)
 	p.SetFocused(true)
 
-	_, cmd := p.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := p.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
 		return
 	}
@@ -259,7 +259,7 @@ func TestServicesPanel_KeyEnter_FilterMode_DoesNotEmitLazygitMessage(t *testing.
 	p.SetFocused(true)
 	p, _ = p.Update(sendKey("f"))
 
-	_, cmd := p.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := p.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
 		return
 	}
@@ -272,7 +272,7 @@ func TestServicesPanel_KeyEsc_EmitsFocusTasksMsg(t *testing.T) {
 	p := NewServicesPanel(60, 20)
 	p.SetFocused(true)
 
-	_, cmd := p.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	_, cmd := p.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if cmd == nil {
 		t.Fatal("Esc should return a cmd")
 	}
@@ -311,7 +311,7 @@ func TestServicesPanel_KeyK_MovesUp(t *testing.T) {
 func TestServicesPanel_Unfocused_EscNoOp(t *testing.T) {
 	p := NewServicesPanel(60, 20)
 
-	_, cmd := p.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	_, cmd := p.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if cmd != nil {
 		msg := cmd()
 		if _, ok := msg.(FocusTasksMsg); ok {
@@ -545,7 +545,7 @@ func TestServicesPanel_CtrlS_NoServiceSelected_ReturnsNil(t *testing.T) {
 	p := NewServicesPanel(60, 20)
 	p.SetFocused(true)
 
-	_, cmd := p.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+	_, cmd := p.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	if cmd != nil {
 		msg := cmd()
 		if _, ok := msg.(OpenStashDialogMsg); ok {
@@ -558,7 +558,7 @@ func TestServicesPanel_CtrlU_NoServiceSelected_ReturnsNil(t *testing.T) {
 	p := NewServicesPanel(60, 20)
 	p.SetFocused(true)
 
-	_, cmd := p.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
+	_, cmd := p.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 	if cmd != nil {
 		msg := cmd()
 		if _, ok := msg.(OpenStashDialogMsg); ok {

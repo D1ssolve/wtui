@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/tui/panels"
@@ -34,7 +34,7 @@ func TestCreateReleaseDialog_Search_ProjectionPreservesCursorAndOrder(t *testing
 	d.Update(sendKey("j"))
 	d.Update(sendKey("j"))
 	d.Update(sendKey("/"))
-	d.Update(sendKey("MaTcH"))
+	d.Update(tea.PasteMsg{Content: "MaTcH"})
 	view := stripAnsi(d.View())
 	if strings.Contains(view, "OTHER [") || !strings.Contains(view, "▸ [ ] a-match") || strings.Index(view, "z-MATCH") > strings.Index(view, "a-match") || !strings.Contains(view, "1-3/3 of 4; 0 selected") {
 		t.Fatalf("wrong filtered projection: %s", view)
@@ -56,7 +56,7 @@ func TestCreateReleaseDialog_Search_ProjectionPreservesCursorAndOrder(t *testing
 		t.Fatal("filtered reverse navigation did not wrap")
 	}
 	d.Update(sendKey("/"))
-	d.Update(sendKey("-missing"))
+	d.Update(tea.PasteMsg{Content: "-missing"})
 	if d.taskCursor != -1 || d.taskOffset != 0 || !strings.Contains(d.View(), "No matches.") {
 		t.Fatal("no matches must have no cursor and reset viewport")
 	}
@@ -69,7 +69,7 @@ func TestCreateReleaseDialog_Search_ProjectionPreservesCursorAndOrder(t *testing
 func TestCreateReleaseDialog_Search_UnicodeAndPrintableKeys(t *testing.T) {
 	d := NewCreateReleaseDialog([]domain.Task{{ID: "jk 界", Phase: "feature"}}, 120, 40)
 	d.Update(sendKey("/"))
-	for _, key := range []tea.KeyMsg{sendKey("j"), sendKey("k"), sendSpecialKey(tea.KeySpace), sendKey("界🙂")} {
+	for _, key := range []tea.Msg{sendKey("j"), sendKey("k"), sendKey(" "), tea.PasteMsg{Content: "界🙂"}} {
 		d.Update(key)
 	}
 	if !strings.Contains(d.View(), "Search: jk 界🙂") || len(d.selectedTaskIDs()) != 0 {
@@ -99,7 +99,7 @@ func TestCreateReleaseDialog_Search_HiddenSelectionRequestAndSubmit(t *testing.T
 	d.Update(sendSpecialKey(tea.KeyEnter))
 	d.Update(sendKey(" "))
 	d.Update(sendKey("/"))
-	d.Update(sendKey("-missing"))
+	d.Update(tea.PasteMsg{Content: "-missing"})
 	d.Update(sendSpecialKey(tea.KeyEnter))
 	for _, key := range []string{"j", "k", " "} {
 		d.Update(sendKey(key))
@@ -159,9 +159,9 @@ func TestCreateReleaseDialog_Search_EmptyDisabledAndLongQuerySafe(t *testing.T) 
 		d := NewCreateReleaseDialog(tasks, 120, 40)
 		d.Update(sendKey("/"))
 		d.Update(sendSpecialKey(tea.KeyBackspace))
-		d.Update(sendKey("blocked"))
+		d.Update(tea.PasteMsg{Content: "blocked"})
 		d.Update(sendSpecialKey(tea.KeyEnter))
-		for _, key := range []tea.KeyMsg{sendKey("j"), sendKey("k"), sendKey(" "), sendSpecialKey(tea.KeyEnter)} {
+		for _, key := range []tea.KeyPressMsg{sendKey("j"), sendKey("k"), sendKey(" "), sendSpecialKey(tea.KeyEnter)} {
 			if _, cmd := d.Update(key); cmd != nil {
 				t.Fatal("empty/disabled search emitted command")
 			}
@@ -170,7 +170,7 @@ func TestCreateReleaseDialog_Search_EmptyDisabledAndLongQuerySafe(t *testing.T) 
 			t.Fatal("empty/disabled search bypassed validation")
 		}
 		d.Update(sendKey("/"))
-		d.Update(sendKey(strings.Repeat("界🙂", 100)))
+		d.Update(tea.PasteMsg{Content: strings.Repeat("界🙂", 100)})
 		d.Update(sendSpecialKey(tea.KeyEnter))
 		if _, cmd := d.Update(sendSpecialKey(tea.KeyEnter)); cmd != nil || d.taskCursor != -1 || d.taskOffset != 0 {
 			t.Fatal("no-match search bypassed validation or retained cursor")
@@ -188,7 +188,7 @@ func TestCreateReleaseDialog_Search_ScrollResizeAndTinySafety(t *testing.T) {
 	d.Update(sendKey("k"))
 	d.Update(sendKey(" "))
 	d.Update(sendKey("/"))
-	d.Update(sendKey("-09"))
+	d.Update(tea.PasteMsg{Content: "-09"})
 	if view := stripAnsi(d.View()); !strings.Contains(view, "▸ [x] TASK-099") || !strings.Contains(view, "6-10/10 of 100; 1 selected") {
 		t.Fatalf("filter did not clamp viewport: %s", view)
 	}
@@ -196,7 +196,7 @@ func TestCreateReleaseDialog_Search_ScrollResizeAndTinySafety(t *testing.T) {
 		d.SetTerminalSize(size[0], size[1])
 		assertReleaseBounds(t, d.OverlayView(), size[0], size[1])
 		if d.tooSmall() {
-			for _, key := range []tea.KeyMsg{sendKey("x"), sendSpecialKey(tea.KeyBackspace), sendSpecialKey(tea.KeyEnter)} {
+			for _, key := range []tea.KeyPressMsg{sendKey("x"), sendSpecialKey(tea.KeyBackspace), sendSpecialKey(tea.KeyEnter)} {
 				if _, cmd := d.Update(key); cmd != nil {
 					t.Fatal("tiny search emitted command")
 				}
@@ -333,7 +333,7 @@ func TestCreateReleaseDialog_Tiny_BlocksChangesAndPreservesEsc(t *testing.T) {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			d := largeReleaseDialog()
 			d.SetTerminalSize(size[0], size[1])
-			for _, key := range []tea.KeyMsg{sendKey(" "), sendKey("j"), sendSpecialKey(tea.KeyEnter)} {
+			for _, key := range []tea.KeyPressMsg{sendKey(" "), sendKey("j"), sendSpecialKey(tea.KeyEnter)} {
 				if _, cmd := d.Update(key); cmd != nil {
 					t.Fatal("tiny task action emitted command")
 				}
@@ -355,7 +355,7 @@ func TestCreateReleaseDialog_Tiny_BlocksChangesAndPreservesEsc(t *testing.T) {
 			}
 			d.inputRows[0].description = "saved"
 			d.SetTerminalSize(size[0], size[1])
-			for _, key := range []tea.KeyMsg{sendKey("changed"), sendSpecialKey(tea.KeyDelete), sendSpecialKey(tea.KeyTab), sendSpecialKey(tea.KeyEnter)} {
+			for _, key := range []tea.Msg{tea.PasteMsg{Content: "changed"}, sendSpecialKey(tea.KeyDelete), sendSpecialKey(tea.KeyTab), sendSpecialKey(tea.KeyEnter)} {
 				if _, cmd := d.Update(key); cmd != nil {
 					t.Fatal("tiny version action emitted command")
 				}
@@ -367,8 +367,8 @@ func TestCreateReleaseDialog_Tiny_BlocksChangesAndPreservesEsc(t *testing.T) {
 			d.openDescriptionEditor()
 			d.descriptionEditor.SetValue("unsaved\n界🙂 draft")
 			d.SetTerminalSize(size[0], size[1])
-			d.Update(sendKey("changed"))
-			d.Update(sendSpecialKey(tea.KeyCtrlS))
+			d.Update(tea.PasteMsg{Content: "changed"})
+			d.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 			if !d.editingDescription || d.inputRows[0].description != "saved" || d.descriptionEditor.Value() != "unsaved\n界🙂 draft" {
 				t.Fatal("tiny editor changed or saved draft")
 			}
@@ -419,7 +419,7 @@ func TestCreateReleaseDialog_Phase1_DisablesNonFeatureAndChildTasks(t *testing.T
 func TestCreateReleaseDialog_EmptyAndDisabled_NoSelection(t *testing.T) {
 	for _, tasks := range [][]domain.Task{nil, {{ID: "disabled", Phase: "release"}}} {
 		d := NewCreateReleaseDialog(tasks, 40, 12)
-		for _, key := range []tea.KeyMsg{sendKey("j"), sendKey("k"), sendKey(" "), sendSpecialKey(tea.KeyEnter)} {
+		for _, key := range []tea.KeyPressMsg{sendKey("j"), sendKey("k"), sendKey(" "), sendSpecialKey(tea.KeyEnter)} {
 			if _, cmd := d.Update(key); cmd != nil {
 				t.Fatal("empty/disabled list emitted request")
 			}
@@ -626,15 +626,15 @@ func TestCreateReleaseDialog_Submit_EmitsOptionalTagDescription(t *testing.T) {
 	_, _ = d.Update(sendSpecialKey(tea.KeyTab))
 	_, _ = d.Update(sendSpecialKey(tea.KeyTab))
 	_, _ = d.Update(sendSpecialKey(tea.KeyEnter))
-	_, _ = d.Update(sendKey("Fix retry after timeout"))
-	_, _ = d.Update(sendSpecialKey(tea.KeyCtrlS))
+	_, _ = d.Update(tea.PasteMsg{Content: "Fix retry after timeout"})
+	_, _ = d.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 
 	view := stripAnsi(d.View())
 	if !strings.Contains(view, "Fix retry after timeout") {
 		t.Fatalf("view missing tag description: %s", view)
 	}
 
-	_, _ = d.Update(sendSpecialKey(tea.KeyShiftTab))
+	_, _ = d.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	_, cmd := d.Update(sendSpecialKey(tea.KeyEnter))
 	if cmd == nil {
 		t.Fatal("valid submit must emit cmd")
@@ -652,7 +652,7 @@ func TestCreateReleaseDialog_Submit_EmitsOptionalTitle(t *testing.T) {
 	_, _ = d.Update(sendKey(" "))
 	_, _ = d.Update(sendSpecialKey(tea.KeyEnter))
 	_, _ = d.Update(panels.ReleaseVersionsLoadedMsg{Versions: map[string]string{"api": "1.2.3"}})
-	_, _ = d.Update(sendKey("August release"))
+	_, _ = d.Update(tea.PasteMsg{Content: "August release"})
 	_, _ = d.Update(sendSpecialKey(tea.KeyTab))
 
 	_, cmd := d.Update(sendSpecialKey(tea.KeyEnter))
@@ -679,10 +679,10 @@ func TestCreateReleaseDialog_TagDescriptionEditor_SavesMultilineAndCancelsEdits(
 		t.Fatal("Enter on description must open editor")
 	}
 
-	_, _ = d.Update(sendKey("Summary"))
+	_, _ = d.Update(tea.PasteMsg{Content: "Summary"})
 	_, _ = d.Update(sendSpecialKey(tea.KeyEnter))
-	_, _ = d.Update(sendKey("Details"))
-	_, _ = d.Update(sendSpecialKey(tea.KeyCtrlS))
+	_, _ = d.Update(tea.PasteMsg{Content: "Details"})
+	_, _ = d.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	if d.editingDescription {
 		t.Fatal("Ctrl+S must close editor")
 	}
@@ -691,7 +691,7 @@ func TestCreateReleaseDialog_TagDescriptionEditor_SavesMultilineAndCancelsEdits(
 	}
 
 	_, _ = d.Update(sendSpecialKey(tea.KeyEnter))
-	_, _ = d.Update(sendKey(" changed"))
+	_, _ = d.Update(tea.PasteMsg{Content: " changed"})
 	_, _ = d.Update(sendSpecialKey(tea.KeyEsc))
 	if d.editingDescription {
 		t.Fatal("Esc must close editor")

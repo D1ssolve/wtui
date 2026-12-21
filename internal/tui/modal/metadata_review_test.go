@@ -4,13 +4,13 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/D1ssolve/wtui/internal/ai"
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/forge"
 	"github.com/D1ssolve/wtui/internal/task"
 	"github.com/D1ssolve/wtui/internal/tui/panels"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 )
 
 func TestMetadata_ReleaseBackNavigationPreservesAcceptedServiceMetadata(t *testing.T) {
@@ -78,14 +78,14 @@ func TestMetadata_HotfixRegenerationKeepsDescriptionInSelectedEditor(t *testing.
 	dialog := NewHotfixCloseModal(task.ClosePlan{TaskID: "H-1", Services: []task.ServiceClosePlan{{ServiceName: "api", TagPlan: &task.TagPlan{Version: "1.0.1"}}}})
 	dialog.SetTerminalSize(120, 40)
 	dialog.ApplyMetadataDraft(metadataDraft())
-	dialog.Update(tea.KeyMsg{Type: tea.KeyCtrlE})
-	dialog.Update(tea.KeyMsg{Type: tea.KeyTab})
+	dialog.Update(tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl})
+	dialog.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	next := metadataDraft()
 	next.Title, next.Description = "Second title", "Second description"
 
 	dialog.ApplyMetadataDraft(next)
-	dialog.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
-	_, submit := dialog.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	dialog.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	_, submit := dialog.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if got := submit().(SubmitCloseTaskMsg); got.ReviewDescription != "Second description" {
 		t.Fatalf("regeneration replaced description with another field: %#v", got)
@@ -95,7 +95,7 @@ func TestMetadata_HotfixRegenerationKeepsDescriptionInSelectedEditor(t *testing.
 func TestMetadata_DoesNotShowRationaleForUnusedVersion(t *testing.T) {
 	mr := NewForgeMenuModal("api", forge.ForgeProviderGitLab, 120, 40)
 	mr.SetTaskID("T-1")
-	mr.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	mr.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	tests := []interface {
 		Modal
 		ApplyMetadataDraft(ai.Draft)
@@ -140,13 +140,13 @@ func TestMetadata_NormalClosePreviewMatchesEditedServiceVersions(t *testing.T) {
 	draft := metadataDraft()
 	draft.Services = append(draft.Services, ai.ServiceDraft{Name: "web", Version: "3.0.0", TagDescription: "Web changes"})
 	dialog.ApplyMetadataDraft(draft)
-	dialog.Update(tea.KeyMsg{Type: tea.KeyCtrlE})
+	dialog.Update(tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl})
 	for range 3 {
-		dialog.Update(tea.KeyMsg{Type: tea.KeyTab})
+		dialog.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	}
-	dialog.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
-	dialog.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("2.1.0")})
-	dialog.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+	dialog.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	dialog.Update(tea.PasteMsg{Content: "2.1.0"})
+	dialog.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 
 	view := dialog.View()
 
@@ -161,13 +161,13 @@ func TestMetadata_LongMRConfirmationKeepsReasonsAndActionsVisible(t *testing.T) 
 	dialog := NewMRCreateConfirmDialog("T-1", "Accepted title", []MRCreateConfirmItem{{ServiceName: "api", Reason: "source is not pushed"}}, description)
 	dialog.SetTerminalSize(80, 40)
 
-	view := dialog.View()
+	view := stripAnsi(dialog.View())
 
 	_, height := overlayContentSize(80, 40)
 	if lipgloss.Height(view) > height || !strings.Contains(view, "source is not pushed") || !strings.Contains(view, hint("[Esc/n] cancel")) {
 		t.Fatalf("confirmation reasons or actions are hidden:\n%s", view)
 	}
-	_, submit := dialog.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, submit := dialog.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if got := submit().(ForgeConfirmCreateMRMsg); got.Description != description {
 		t.Fatal("bounded preview truncated the accepted MR description")
 	}
@@ -188,17 +188,17 @@ func TestMetadata_DiscardRequiresExplicitConfirmation(t *testing.T) {
 			}
 			dialog.ApplyMetadataDraft(metadataDraft())
 
-			_, first := dialog.Update(tea.KeyMsg{Type: tea.KeyEsc})
+			_, first := dialog.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 
 			if first != nil || !strings.Contains(dialog.View(), "Discard") {
 				t.Fatal("Escape silently discards a generated draft")
 			}
-			dialog.Update(tea.KeyMsg{Type: tea.KeyEsc})
+			dialog.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 			if !strings.Contains(dialog.View(), "Generated title") {
 				t.Fatal("keeping the draft lost accepted metadata")
 			}
-			dialog.Update(tea.KeyMsg{Type: tea.KeyEsc})
-			_, discard := dialog.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+			dialog.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+			_, discard := dialog.Update(sendKey("y"))
 			if discard == nil {
 				t.Fatal("explicit discard did not close the modal")
 			}
@@ -212,13 +212,13 @@ func TestMetadata_DiscardRequiresExplicitConfirmation(t *testing.T) {
 func TestMetadata_ConfirmedDiscardCannotSubmitBeforeCloseMessage(t *testing.T) {
 	dialog := NewCloseTaskConfirmModal(domain.Task{ID: "T-1"}, task.ClosePlan{TaskID: "T-1"}, 120, 40)
 	dialog.ApplyMetadataDraft(metadataDraft())
-	dialog.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	_, closeCommand := dialog.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	dialog.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	_, closeCommand := dialog.Update(sendKey("y"))
 	if closeCommand == nil {
 		t.Fatal("discard must schedule closing the modal")
 	}
 
-	_, submit := dialog.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, submit := dialog.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if submit != nil {
 		t.Fatal("discarded draft can execute before its queued close message")

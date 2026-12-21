@@ -5,8 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 
 	"github.com/D1ssolve/wtui/internal/forge"
 )
@@ -41,13 +40,13 @@ func TestPipelineView_ScrollsAndResizes(t *testing.T) {
 	}
 	view := NewPipelineView("api", forge.PipelineStatus{ID: "1", Jobs: jobs}, 60, 12)
 
-	view, _ = view.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}})
-	if view.viewport.YOffset == 0 {
+	view, _ = view.Update(sendKey("G"))
+	if view.viewport.YOffset() == 0 {
 		t.Fatal("G must scroll pipeline view to bottom")
 	}
 	view.SetSize(80, 20)
-	if view.viewport.Width != 76 || view.viewport.Height != 16 {
-		t.Fatalf("viewport = %dx%d, want 76x16", view.viewport.Width, view.viewport.Height)
+	if view.viewport.Width() != 76 || view.viewport.Height() != 16 {
+		t.Fatalf("viewport = %dx%d, want 76x16", view.viewport.Width(), view.viewport.Height())
 	}
 }
 

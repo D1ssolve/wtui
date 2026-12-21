@@ -7,13 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/D1ssolve/wtui/internal/ai"
 	"github.com/D1ssolve/wtui/internal/task"
 	"github.com/D1ssolve/wtui/internal/tui/modal"
 	"github.com/D1ssolve/wtui/internal/tui/panels"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
 )
 
 func TestCaptureMetadataEdgeViews(t *testing.T) {
@@ -21,9 +19,6 @@ func TestCaptureMetadataEdgeViews(t *testing.T) {
 	if dir == "" {
 		t.Skip("WTUI_CAPTURE_DIR not set")
 	}
-	previous := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.TrueColor)
-	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
 	for _, width := range []int{80, 120} {
 		for _, scenario := range []string{"mr-long-confirm", "close-edited-version", "hotfix-regenerated-body", "no-provider", "release-tag-editor", "release-tag-loading", "release-back-navigation", "hotfix-short"} {
 			name := fmt.Sprintf("metadata-%s-%d", scenario, width)
@@ -41,34 +36,34 @@ func TestCaptureMetadataEdgeViews(t *testing.T) {
 					m = captureMetadataModel(t, width, height, "close")
 					dialog := m.modal.(metadataModal)
 					dialog.ApplyMetadataDraft(draft)
-					m.modal.Update(tea.KeyMsg{Type: tea.KeyCtrlE})
+					m.modal.Update(tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl})
 					for range 3 {
-						m.modal.Update(tea.KeyMsg{Type: tea.KeyTab})
+						m.modal.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 					}
-					m.modal.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
-					m.modal.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("2.1.0")})
-					m.modal.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+					m.modal.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+					m.modal.Update(tea.PasteMsg{Content: "2.1.0"})
+					m.modal.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 					contains = []string{"version 2.1.0", "Accepted tag"}
 				case "hotfix-regenerated-body":
 					m = captureMetadataModel(t, width, height, "hotfix")
 					dialog := m.modal.(metadataModal)
 					dialog.ApplyMetadataDraft(draft)
-					m.modal.Update(tea.KeyMsg{Type: tea.KeyCtrlE})
-					m.modal.Update(tea.KeyMsg{Type: tea.KeyTab})
+					m.modal.Update(tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl})
+					m.modal.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 					draft.Description = "Regenerated description"
 					dialog.ApplyMetadataDraft(draft)
 					contains = []string{"Regenerated description", "(2/"}
 				case "no-provider":
 					m = captureMetadataModel(t, width, height, "mr")
-					next, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlG})
+					next, _ := m.Update(tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
 					m = next.(Model)
 					contains = []string{"No AI provider configured", "edit manually"}
 				case "release-tag-editor", "release-tag-loading":
 					m = captureMetadataModel(t, width, height, "release")
 					m.modal.(metadataModal).ApplyMetadataDraft(draft)
-					m.modal.Update(tea.KeyMsg{Type: tea.KeyTab})
-					m.modal.Update(tea.KeyMsg{Type: tea.KeyTab})
-					m.modal.Update(tea.KeyMsg{Type: tea.KeyEnter})
+					m.modal.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+					m.modal.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+					m.modal.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 					contains = []string{"Tag description", "Accepted tag", "cancel"}
 					if scenario == "release-tag-loading" {
 						m.modal.(metadataModal).SetMetadataStatus(true, "")
@@ -77,11 +72,11 @@ func TestCaptureMetadataEdgeViews(t *testing.T) {
 				case "release-back-navigation":
 					m = captureMetadataModel(t, width, height, "release")
 					m.modal.(metadataModal).ApplyMetadataDraft(draft)
-					m.modal.Update(tea.KeyMsg{Type: tea.KeyEsc})
-					m.modal.Update(tea.KeyMsg{Type: tea.KeyEnter})
+					m.modal.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+					m.modal.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 					m.modal.Update(panels.ReleaseVersionsLoadedMsg{Versions: map[string]string{"api": "1.0.2"}})
-					m.modal.Update(tea.KeyMsg{Type: tea.KeyTab})
-					m.modal.Update(tea.KeyMsg{Type: tea.KeyTab})
+					m.modal.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+					m.modal.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 					contains = []string{"2.0.0", "Accepted tag", "Breaking API change"}
 				case "hotfix-short":
 					height = 24
@@ -92,7 +87,7 @@ func TestCaptureMetadataEdgeViews(t *testing.T) {
 				default:
 					t.Fatal("unknown capture scenario")
 				}
-				raw := m.View()
+				raw := m.View().Content
 				plain := stripANSIForModel(raw)
 				metadata := inspectCapture(name, plain, width, height, contains, nil)
 				for _, check := range metadata.Checks {

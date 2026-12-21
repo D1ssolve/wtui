@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 func TestSystemInfoModal_Title(t *testing.T) {
@@ -41,7 +41,7 @@ func TestSystemInfoModal_View_ShowsToolStatus(t *testing.T) {
 
 func TestSystemInfoModal_EscCloses(t *testing.T) {
 	m := NewSystemInfoModal(false, false, false, "auto", "gitlab.com", "github.com", "")
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if cmd == nil {
 		t.Fatal("Esc must return cmd")
 	}

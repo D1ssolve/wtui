@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 func TestOutputPanel_AppendLineAddsPresentationTimestamp(t *testing.T) {
@@ -74,8 +74,8 @@ func TestOutputPanel_SetSize_UpdatesDimensions(t *testing.T) {
 		t.Errorf("SetSize: expected 120×20, got %d×%d", p.width, p.height)
 	}
 
-	if p.viewport.Width != 118 {
-		t.Errorf("viewport width should be 118, got %d", p.viewport.Width)
+	if p.viewport.Width() != 118 {
+		t.Errorf("viewport width should be 118, got %d", p.viewport.Width())
 	}
 }
 
@@ -95,7 +95,7 @@ func TestOutputPanel_KeyEsc_EmitsFocusTasksMsg(t *testing.T) {
 	p := NewOutputPanel(80, 10)
 	p.SetFocused(true)
 
-	_, cmd := p.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	_, cmd := p.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if cmd == nil {
 		t.Fatal("Esc should return a cmd")
 	}
@@ -140,10 +140,10 @@ func TestOutputPanel_KeyJ_ScrollsDown(t *testing.T) {
 	}
 	p.viewport.GotoTop()
 	p.SetFocused(true)
-	before := p.viewport.YOffset
+	before := p.viewport.YOffset()
 
 	p, _ = p.Update(sendKey("j"))
-	if p.viewport.YOffset <= before {
+	if p.viewport.YOffset() <= before {
 		t.Error("j key should scroll viewport down")
 	}
 }
@@ -155,10 +155,10 @@ func TestOutputPanel_KeyK_ScrollsUp(t *testing.T) {
 	}
 
 	p.SetFocused(true)
-	before := p.viewport.YOffset
+	before := p.viewport.YOffset()
 
 	p, _ = p.Update(sendKey("k"))
-	if p.viewport.YOffset >= before {
+	if p.viewport.YOffset() >= before {
 		t.Error("k key should scroll viewport up")
 	}
 }
@@ -166,7 +166,7 @@ func TestOutputPanel_KeyK_ScrollsUp(t *testing.T) {
 func TestOutputPanel_Unfocused_KeysIgnored(t *testing.T) {
 	p := NewOutputPanel(80, 10)
 
-	_, cmd := p.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	_, cmd := p.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if cmd != nil {
 		msg := cmd()
 		if _, ok := msg.(FocusTasksMsg); ok {

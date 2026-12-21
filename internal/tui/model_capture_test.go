@@ -9,9 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/task"
@@ -46,9 +45,6 @@ func TestCaptureWorkflowFullViews(t *testing.T) {
 	if dir == "" {
 		t.Skip("WTUI_CAPTURE_DIR not set")
 	}
-	previous := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.TrueColor)
-	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
 
 	scenarios := append(workflowCaptureScenarios, []captureScenario{
 		{"task-workflow-wide-120x40", 120, 40, captureTaskWorkflowModel, []string{"ⓘ merge now", "api: merge blocked: need rebase"}, nil},
@@ -79,7 +75,7 @@ func TestCaptureWorkflowFullViews(t *testing.T) {
 	for _, tc := range scenarios {
 		t.Run(tc.name, func(t *testing.T) {
 			m := tc.model(t, tc.width, tc.height)
-			raw := m.View()
+			raw := m.View().Content
 			if !bytes.Contains([]byte(raw), []byte{0x1b}) {
 				t.Fatal("ANSI capture contains no ESC bytes")
 			}
@@ -233,7 +229,7 @@ func captureReleaseCleanupDetailsModel(t *testing.T, width, height int) Model {
 	m := captureReleaseCleanupModel(t, width, height)
 	updated, _ := m.modal.Update(sendKey("g"))
 	m.modal = updated
-	updated, _ = m.modal.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	updated, _ = m.modal.Update(tea.KeyPressMsg{Code: tea.KeyPgDown})
 	m.modal = updated
 	return m
 }

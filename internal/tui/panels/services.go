@@ -5,9 +5,9 @@ import (
 	"io"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/list"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/list"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/config"
@@ -16,7 +16,7 @@ import (
 	uitheme "github.com/D1ssolve/wtui/internal/tui/theme"
 )
 
-const (
+var (
 	svcColorDim  = colorDim
 	svcColorBold = colorBold
 )
@@ -106,7 +106,7 @@ func renderServiceCard(si serviceItem, selected bool, width int) string {
 	}
 	line2 = ansi.Truncate(line2+"Path: "+path, contentWidth, "…")
 	style := uitheme.GlassBorder(uitheme.GlassHighlight).
-		Width(contentWidth).
+		Width(contentWidth + 2).
 		Foreground(svcColorDim)
 	if selected {
 		style = style.BorderTopForeground(panelColorPrimary).BorderLeftForeground(panelColorPrimary)
@@ -280,7 +280,7 @@ func (p ServicesPanel) Update(msg tea.Msg) (ServicesPanel, tea.Cmd) {
 	}
 
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 
 		if p.list.FilterState() == list.Filtering {
 			switch msg.String() {
@@ -397,7 +397,7 @@ func (p ServicesPanel) Update(msg tea.Msg) (ServicesPanel, tea.Cmd) {
 				return p, nil
 			}
 
-			filterKey := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}}
+			filterKey := tea.KeyPressMsg{Code: '/', Text: "/"}
 			var cmd tea.Cmd
 			p.list, cmd = p.list.Update(filterKey)
 			return p, cmd

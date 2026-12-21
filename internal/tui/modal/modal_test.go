@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/bubbles/list"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/list"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/D1ssolve/wtui/internal/config"
 	"github.com/D1ssolve/wtui/internal/domain"
@@ -24,12 +24,20 @@ func makeTestRepos(names ...string) []domain.Repo {
 	return repos
 }
 
-func sendKey(key string) tea.KeyMsg {
-	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)}
+func sendKey(key string) tea.KeyPressMsg {
+	runes := []rune(key)
+	if len(runes) != 1 {
+		return tea.KeyPressMsg{Code: tea.KeyExtended, Text: key}
+	}
+	r := runes[0]
+	if r >= 'A' && r <= 'Z' {
+		return tea.KeyPressMsg{Code: r + ('a' - 'A'), ShiftedCode: r, Mod: tea.ModShift, Text: key}
+	}
+	return tea.KeyPressMsg{Code: r, Text: key}
 }
 
-func sendSpecialKey(t tea.KeyType) tea.KeyMsg {
-	return tea.KeyMsg{Type: t}
+func sendSpecialKey(t rune) tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: t}
 }
 
 func execCmd(cmd tea.Cmd) tea.Msg {
@@ -262,12 +270,12 @@ func TestHelpOverlay_ScrollDownUp_AdjustsOffset(t *testing.T) {
 		t.Fatalf("initial scrollOffset = %d, want 0", h.scrollOffset)
 	}
 
-	_, _ = h.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	_, _ = h.Update(sendKey("j"))
 	if h.scrollOffset != 1 {
 		t.Fatalf("after j scrollOffset = %d, want 1", h.scrollOffset)
 	}
 
-	_, _ = h.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}})
+	_, _ = h.Update(sendKey("k"))
 	if h.scrollOffset != 0 {
 		t.Fatalf("after k scrollOffset = %d, want 0", h.scrollOffset)
 	}
@@ -277,17 +285,17 @@ func TestHelpOverlay_ScrollPgDownAndEnd_ClampToBottom(t *testing.T) {
 	h := NewHelpOverlay(testHelpSections())
 	h.SetTerminalSize(80, 10)
 
-	_, _ = h.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	_, _ = h.Update(tea.KeyPressMsg{Code: tea.KeyPgDown})
 	if h.scrollOffset <= 0 {
 		t.Fatalf("after pgdown scrollOffset = %d, want > 0", h.scrollOffset)
 	}
 
-	_, _ = h.Update(tea.KeyMsg{Type: tea.KeyEnd})
+	_, _ = h.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
 	if h.scrollOffset != h.maxScrollOffset() {
 		t.Fatalf("after end scrollOffset = %d, want %d", h.scrollOffset, h.maxScrollOffset())
 	}
 
-	_, _ = h.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	_, _ = h.Update(tea.KeyPressMsg{Code: tea.KeyPgDown})
 	if h.scrollOffset != h.maxScrollOffset() {
 		t.Fatalf("after pgdown at bottom scrollOffset = %d, want %d", h.scrollOffset, h.maxScrollOffset())
 	}
@@ -302,7 +310,7 @@ func TestHelpOverlay_View_RendersVisibleSliceAfterScroll(t *testing.T) {
 		t.Fatalf("top view must contain title, got %q", top)
 	}
 
-	_, _ = h.Update(tea.KeyMsg{Type: tea.KeyEnd})
+	_, _ = h.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
 	bottom := stripAnsi(h.View())
 	if !strings.Contains(bottom, hint("[Esc] or [?] to close")) {
 		t.Fatalf("bottom view must contain close hint, got %q", bottom)
@@ -351,7 +359,7 @@ func TestOverlayView_NormalModals_PreserveRendering(t *testing.T) {
 		t.Run(m.Title(), func(t *testing.T) {
 			m.SetTerminalSize(120, 40)
 			content := m.View()
-			want := lipgloss.Place(120, 40, lipgloss.Center, lipgloss.Center, boxStyle(60).Height(28).Render(content))
+			want := lipgloss.Place(120, 40, lipgloss.Center, lipgloss.Center, boxStyle(60).Height(30).Render(content))
 			if got := OverlayView(content, 120, 40); got != want {
 				t.Fatalf("normal overlay changed for %s", m.Title())
 			}
@@ -375,7 +383,7 @@ func TestOverlayView_PopulatedCleanup_PreservesBlockerFooterAndBorder(t *testing
 			t.Errorf("cleanup overlay missing %q", text)
 		}
 	}
-	want := lipgloss.Place(80, 24, lipgloss.Center, lipgloss.Center, boxStyle(50).Height(16).Render(m.View()))
+	want := lipgloss.Place(80, 24, lipgloss.Center, lipgloss.Center, boxStyle(50).Height(18).Render(m.View()))
 	if got != want {
 		t.Errorf("cleanup overlay differs from legacy rendering: got height %d, want %d", lipgloss.Height(got), lipgloss.Height(want))
 	}
@@ -512,14 +520,14 @@ func TestInitDialog_ShiftTab_MovesBack(t *testing.T) {
 
 	d.focusField(2)
 
-	modal, _ := d.Update(sendSpecialKey(tea.KeyShiftTab))
+	modal, _ := d.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	d = modal.(*InitDialog)
 	if d.focusIndex != 1 {
 		t.Errorf("Shift+Tab from field 2 should go to field 1, got %d", d.focusIndex)
 	}
 
 	d.focusField(0)
-	modal, _ = d.Update(sendSpecialKey(tea.KeyShiftTab))
+	modal, _ = d.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	d = modal.(*InitDialog)
 	if d.focusIndexToLogicalFieldIndex() != initFieldIssue {
 		t.Errorf("Shift+Tab from Task ID should wrap to Issue, got %d", d.focusIndex)
@@ -568,13 +576,13 @@ func TestInitDialog_ShiftTab_CyclesFieldsBackward_WithRepoPicker(t *testing.T) {
 
 	d.focusField(1)
 
-	modal, _ := d.Update(sendSpecialKey(tea.KeyShiftTab))
+	modal, _ := d.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	d = modal.(*InitDialog)
 	if d.focusIndex != 0 {
 		t.Errorf("Shift+Tab from repo picker should move to field 0 (Task ID), got focusIndex=%d", d.focusIndex)
 	}
 
-	modal, _ = d.Update(sendSpecialKey(tea.KeyShiftTab))
+	modal, _ = d.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	d = modal.(*InitDialog)
 	if d.focusIndexToLogicalFieldIndex() != initFieldIssue {
 		t.Errorf("Shift+Tab from Task ID should wrap to Issue, got focusIndex=%d", d.focusIndex)
@@ -625,7 +633,7 @@ func TestConfigModal_ScrollDown_IncreasesOffset(t *testing.T) {
 	d := NewConfigModal(&config.Config{RootDir: "/tmp/root", TasksRoot: "/tmp/root/.tasks"})
 	d.SetTerminalSize(80, 5)
 
-	_, _ = d.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	_, _ = d.Update(sendKey("j"))
 	if d.scrollOffset != 1 {
 		t.Errorf("scrollOffset = %d, want 1", d.scrollOffset)
 	}
@@ -636,7 +644,7 @@ func TestConfigModal_ScrollUp_DecreasesOffset(t *testing.T) {
 	d.SetTerminalSize(80, 5)
 	d.scrollOffset = 2
 
-	_, _ = d.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}})
+	_, _ = d.Update(sendKey("k"))
 	if d.scrollOffset != 1 {
 		t.Errorf("scrollOffset = %d, want 1", d.scrollOffset)
 	}
@@ -644,7 +652,7 @@ func TestConfigModal_ScrollUp_DecreasesOffset(t *testing.T) {
 
 func TestConfigModal_ScrollUp_StopsAtZero(t *testing.T) {
 	d := NewConfigModal(&config.Config{RootDir: "/tmp/root"})
-	_, _ = d.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}})
+	_, _ = d.Update(sendKey("k"))
 	if d.scrollOffset != 0 {
 		t.Errorf("scrollOffset = %d, want 0", d.scrollOffset)
 	}
@@ -655,7 +663,7 @@ func TestConfigModal_Home_GoesToTop(t *testing.T) {
 	d.SetTerminalSize(80, 5)
 	d.scrollOffset = 5
 
-	_, _ = d.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'g'}})
+	_, _ = d.Update(sendKey("g"))
 	if d.scrollOffset != 0 {
 		t.Errorf("scrollOffset = %d, want 0", d.scrollOffset)
 	}
@@ -665,7 +673,7 @@ func TestConfigModal_End_GoesToBottom(t *testing.T) {
 	d := NewConfigModal(&config.Config{RootDir: "/tmp/root", TasksRoot: "/tmp/root/.tasks"})
 	d.SetTerminalSize(80, 5)
 
-	_, _ = d.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}})
+	_, _ = d.Update(sendKey("G"))
 	if d.scrollOffset != d.maxScrollOffset() {
 		t.Errorf("scrollOffset = %d, want %d", d.scrollOffset, d.maxScrollOffset())
 	}
@@ -1033,7 +1041,7 @@ func TestAddDialog_ShiftTab_TogglesToRepoPicker(t *testing.T) {
 		t.Fatal("expected repoPickerFocused=true initially when repos are available")
 	}
 
-	m, _ := d.Update(sendSpecialKey(tea.KeyShiftTab))
+	m, _ := d.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	d = m.(*AddDialog)
 
 	if !d.repoPickerFocused {
@@ -1048,7 +1056,7 @@ func TestAddDialog_ShiftTab_FromRepoPicker_TogglesToTextInput(t *testing.T) {
 		t.Fatal("expected repoPickerFocused=true initially")
 	}
 
-	m, _ := d.Update(sendSpecialKey(tea.KeyShiftTab))
+	m, _ := d.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	d = m.(*AddDialog)
 
 	if !d.repoPickerFocused {
@@ -1352,7 +1360,7 @@ func TestInitDialog_View_ShowsFilterModeHints(t *testing.T) {
 	m, _ := d.Update(sendKey("f"))
 	d = m.(*InitDialog)
 
-	view := d.View()
+	view := stripAnsi(d.View())
 	if !strings.Contains(view, hint("[Space] toggle")) {
 		t.Error("View should contain '[Space] toggle' hint (normal hint always shown)")
 	}
@@ -1364,7 +1372,7 @@ func TestInitDialog_View_ShowsFilterModeHints(t *testing.T) {
 func TestInitDialog_View_ShowsNormalModeHints(t *testing.T) {
 	d := newInitDialogWithRepos("alpha", "beta")
 
-	view := d.View()
+	view := stripAnsi(d.View())
 	if !strings.Contains(view, hint("[Space] toggle")) {
 		t.Error("View should contain '[Space] toggle' hint when not in filter mode")
 	}
@@ -1401,7 +1409,7 @@ func TestAddDialog_View_ShowsFilterModeHints(t *testing.T) {
 	m, _ := d.Update(sendKey("f"))
 	d = m.(*AddDialog)
 
-	view := d.View()
+	view := stripAnsi(d.View())
 	if !strings.Contains(view, hint("[Space] toggle")) {
 		t.Error("View should contain '[Space] toggle' hint (normal hint always shown)")
 	}
@@ -1413,7 +1421,7 @@ func TestAddDialog_View_ShowsFilterModeHints(t *testing.T) {
 func TestAddDialog_View_ShowsNormalModeHints(t *testing.T) {
 	d := newAddDialogWithRepos("alpha", "beta")
 
-	view := d.View()
+	view := stripAnsi(d.View())
 	if !strings.Contains(view, hint("[Space] toggle")) {
 		t.Error("View should contain '[Space] toggle' hint when not in filter mode")
 	}

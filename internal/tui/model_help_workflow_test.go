@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/tui/modal"
@@ -32,11 +32,11 @@ func openHelp(t *testing.T, m Model) Model {
 
 func TestHelpModal_QuitKeys(t *testing.T) {
 	for _, tc := range []struct {
-		key  tea.KeyMsg
+		key  tea.KeyPressMsg
 		quit bool
 	}{
-		{key: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}}},
-		{key: tea.KeyMsg{Type: tea.KeyCtrlC}, quit: true},
+		{key: sendKey("q")},
+		{key: tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}, quit: true},
 	} {
 		m := openHelp(t, sendWindowSize(newTestModel(t, &mockManager{}), 120, 40))
 		updated, cmd := m.Update(tc.key)

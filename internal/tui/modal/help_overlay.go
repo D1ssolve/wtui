@@ -4,8 +4,8 @@ import (
 	"github.com/D1ssolve/wtui/internal/tui/theme"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 )
@@ -43,7 +43,7 @@ func (h *HelpOverlay) SetTerminalSize(width, height int) {
 }
 
 func (h *HelpOverlay) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	if msg, ok := msg.(tea.KeyMsg); ok {
+	if msg, ok := msg.(tea.KeyPressMsg); ok {
 		switch msg.String() {
 		case "esc", "?", "q":
 			return h, func() tea.Msg { return CloseModalMsg{} }

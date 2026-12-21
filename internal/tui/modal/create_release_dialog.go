@@ -6,12 +6,12 @@ import (
 	"strings"
 	"unicode"
 
+	"charm.land/bubbles/v2/textarea"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/D1ssolve/wtui/internal/ai"
 	"github.com/D1ssolve/wtui/internal/task"
 	"github.com/Masterminds/semver/v3"
-	"github.com/charmbracelet/bubbles/textarea"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/domain"
@@ -165,15 +165,24 @@ func (d *CreateReleaseDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
 		return d, nil
 	}
 	if d.tooSmall() {
-		if key, ok := msg.(tea.KeyMsg); !ok || key.Type != tea.KeyEsc {
+		if key, ok := msg.(tea.KeyPressMsg); !ok || key.Code != tea.KeyEsc {
 			return d, nil
 		}
 	}
 	if d.editingDescription {
 		return d.updateDescriptionEditor(msg)
 	}
+	if paste, ok := msg.(tea.PasteMsg); ok {
+		if d.phase == phaseVersionInput {
+			d.appendRunes(paste.Content)
+		} else if d.searching {
+			d.appendQuery(paste.Content)
+			d.filterTasks()
+		}
+		return d, nil
+	}
 
-	keyMsg, ok := msg.(tea.KeyMsg)
+	keyMsg, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return d, nil
 	}
@@ -184,9 +193,9 @@ func (d *CreateReleaseDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
 	return d.updateVersionInput(keyMsg)
 }
 
-func (d *CreateReleaseDialog) updateTaskSelect(keyMsg tea.KeyMsg) (Modal, tea.Cmd) {
+func (d *CreateReleaseDialog) updateTaskSelect(keyMsg tea.KeyPressMsg) (Modal, tea.Cmd) {
 	if d.searching {
-		switch keyMsg.Type {
+		switch keyMsg.Code {
 		case tea.KeyEnter:
 			d.searching = false
 		case tea.KeyEsc:
@@ -197,15 +206,9 @@ func (d *CreateReleaseDialog) updateTaskSelect(keyMsg tea.KeyMsg) (Modal, tea.Cm
 			if len(runes) > 0 {
 				d.query = string(runes[:len(runes)-1])
 			}
-		case tea.KeySpace:
-			d.query += " "
-		case tea.KeyRunes:
-			if !keyMsg.Alt {
-				for _, r := range keyMsg.Runes {
-					if unicode.IsPrint(r) {
-						d.query += string(r)
-					}
-				}
+		default:
+			if !keyMsg.Mod.Contains(tea.ModAlt) {
+				d.appendQuery(keyMsg.Text)
 			}
 		}
 		d.filterTasks()
@@ -221,7 +224,7 @@ func (d *CreateReleaseDialog) updateTaskSelect(keyMsg tea.KeyMsg) (Modal, tea.Cm
 	case "down", "j":
 		d.moveTaskCursor(1)
 		return d, nil
-	case " ":
+	case "space":
 		d.toggleTaskSelection()
 		return d, nil
 	case "enter":
@@ -250,7 +253,15 @@ func (d *CreateReleaseDialog) updateTaskSelect(keyMsg tea.KeyMsg) (Modal, tea.Cm
 	}
 }
 
-func (d *CreateReleaseDialog) updateVersionInput(keyMsg tea.KeyMsg) (Modal, tea.Cmd) {
+func (d *CreateReleaseDialog) appendQuery(text string) {
+	for _, r := range text {
+		if unicode.IsPrint(r) {
+			d.query += string(r)
+		}
+	}
+}
+
+func (d *CreateReleaseDialog) updateVersionInput(keyMsg tea.KeyPressMsg) (Modal, tea.Cmd) {
 	switch keyMsg.String() {
 	case "up", "k":
 		d.moveInputCursor(-1)
@@ -281,8 +292,8 @@ func (d *CreateReleaseDialog) updateVersionInput(keyMsg tea.KeyMsg) (Modal, tea.
 		return d, nil
 	}
 
-	if keyMsg.Type == tea.KeyRunes {
-		d.appendRunes(string(keyMsg.Runes))
+	if keyMsg.Text != "" {
+		d.appendRunes(keyMsg.Text)
 	}
 
 	return d, nil
@@ -297,7 +308,7 @@ func (d *CreateReleaseDialog) OverlayView() string {
 		return ansi.Truncate("Resize terminal", d.width, "")
 	}
 	style := boxStyle(width + boxStyle(0).GetHorizontalPadding())
-	boxed := style.Height(height).MaxWidth(d.width).MaxHeight(d.height).Render(d.View())
+	boxed := style.Height(height + 2).MaxWidth(d.width).MaxHeight(d.height).Render(d.View())
 	return lipgloss.Place(d.width, d.height, lipgloss.Center, lipgloss.Center, boxed)
 }
 
@@ -757,7 +768,7 @@ func (d *CreateReleaseDialog) openDescriptionEditor() tea.Cmd {
 }
 
 func (d *CreateReleaseDialog) updateDescriptionEditor(msg tea.Msg) (Modal, tea.Cmd) {
-	if keyMsg, ok := msg.(tea.KeyMsg); ok {
+	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
 		switch keyMsg.String() {
 		case "ctrl+s":
 			d.inputRows[d.editingRow].description = d.descriptionEditor.Value()

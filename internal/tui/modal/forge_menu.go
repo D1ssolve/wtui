@@ -4,11 +4,11 @@ import (
 	"github.com/D1ssolve/wtui/internal/tui/theme"
 	"strings"
 
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/D1ssolve/wtui/internal/ai"
 	"github.com/D1ssolve/wtui/internal/task"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/D1ssolve/wtui/internal/forge"
 )
@@ -41,8 +41,12 @@ func NewForgeMenuModal(serviceName string, provider forge.ForgeProvider, width, 
 	available := provider != forge.ForgeProviderUnknown
 	titleInput := textinput.New()
 	titleInput.Prompt = ""
-	titleInput.Width = 45
-	titleInput.PlaceholderStyle = lipgloss.NewStyle().Foreground(modalColorDim)
+	titleInput.SetWidth(45)
+	styles := titleInput.Styles()
+	styles.Focused.Placeholder = lipgloss.NewStyle().Foreground(modalColorDim)
+	styles.Blurred.Placeholder = styles.Focused.Placeholder
+	styles.Blurred.Text = styles.Focused.Text
+	titleInput.SetStyles(styles)
 	menu := &ForgeMenuModal{
 		serviceName:   serviceName,
 		provider:      provider,
@@ -91,7 +95,7 @@ func (m *ForgeMenuModal) Update(msg tea.Msg) (Modal, tea.Cmd) {
 		return m.updateTitle(msg)
 	}
 
-	keyMsg, ok := msg.(tea.KeyMsg)
+	keyMsg, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return m, nil
 	}
@@ -159,7 +163,7 @@ func (m *ForgeMenuModal) updateTitle(msg tea.Msg) (Modal, tea.Cmd) {
 		}
 		return m, cmd
 	}
-	if keyMsg, ok := msg.(tea.KeyMsg); ok {
+	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
 		switch keyMsg.String() {
 		case "esc":
 			m.inTitleMode = false

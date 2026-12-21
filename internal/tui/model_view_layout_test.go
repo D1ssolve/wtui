@@ -5,14 +5,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 )
 
 func assertModelViewBounds(t *testing.T, m Model, width, height int) {
 	t.Helper()
-	view := m.View()
+	view := m.View().Content
 	lines := strings.Split(view, "\n")
 	if len(lines) != height {
 		t.Fatalf("view height = %d lines, want %d:\n%s", len(lines), height, stripANSIForModel(view))
@@ -53,7 +53,7 @@ func TestModelView_BoundsAfterTaskWorkflowArrives(t *testing.T) {
 			updated, _ := m.Update(TaskWorkflowLoadedMsg{TaskID: "TASK-1", Generation: m.taskWorkflowGeneration, Workflow: testWorkflowSummary()})
 			m = updated.(Model)
 			assertModelViewBounds(t, m, size.w, size.h)
-			if !strings.Contains(stripANSIForModel(m.View()), "ⓘ merge now") {
+			if !strings.Contains(stripANSIForModel(m.View().Content), "ⓘ merge now") {
 				t.Fatal("workflow strip missing after load")
 			}
 		})
@@ -84,7 +84,7 @@ func TestModelView_SelectedServiceGuidanceWithinBounds(t *testing.T) {
 	m = updated.(Model)
 	assertModelViewBounds(t, m, 100, 30)
 
-	view := stripANSIForModel(m.View())
+	view := stripANSIForModel(m.View().Content)
 	if n := strings.Count(view, "api: merge blocked: need rebase"); n != 1 {
 		t.Fatalf("selected-service guidance must render once, got %d: %q", n, view)
 	}
@@ -105,7 +105,7 @@ func TestModelView_ReleaseWorkflowWithinBounds(t *testing.T) {
 
 			m.setFocus(FocusReleases)
 			assertModelViewBounds(t, m, size.w, size.h)
-			if !strings.Contains(stripANSIForModel(m.View()), "REL-1") {
+			if !strings.Contains(stripANSIForModel(m.View().Content), "REL-1") {
 				t.Fatal("release workflow strip missing")
 			}
 		})
@@ -137,7 +137,7 @@ func TestModelView_Narrow60x24RetainsOutputMarkerAndFooter(t *testing.T) {
 		m = loadTasksForView(t, m)
 		m.outputPanel.AppendLine("OUTPUTMARKER cleanup failed")
 		assertModelViewBounds(t, m, 60, 24)
-		view := stripANSIForModel(m.View())
+		view := stripANSIForModel(m.View().Content)
 		assertOrderedInView(t, view, "TASKS", "OUTPUT", "commands")
 		if !strings.Contains(view, "OUTPUTMARKER") {
 			t.Fatalf("output marker cropped:\n%s", view)
@@ -156,7 +156,7 @@ func TestModelView_Narrow60x24RetainsOutputMarkerAndFooter(t *testing.T) {
 		m.setFocus(FocusReleases)
 		m.outputPanel.AppendLine("OUTPUTMARKER cleanup failed")
 		assertModelViewBounds(t, m, 60, 24)
-		view := stripANSIForModel(m.View())
+		view := stripANSIForModel(m.View().Content)
 		assertOrderedInView(t, view, "TASKS", "RELEASES", "OUTPUT", "commands")
 		if !strings.Contains(view, "OUTPUTMARKER") {
 			t.Fatalf("output marker cropped:\n%s", view)

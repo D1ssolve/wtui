@@ -3,10 +3,10 @@ package tui
 import (
 	"context"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/D1ssolve/wtui/internal/ai"
 	"github.com/D1ssolve/wtui/internal/task"
 	"github.com/D1ssolve/wtui/internal/tui/modal"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 type metadataModal interface {
@@ -55,7 +55,7 @@ func (m *Model) handleMetadata(msg tea.Msg) (bool, tea.Cmd) {
 		pending.origin.SetMetadataStatus(false, "")
 		return true, nil
 	}
-	key, ok := msg.(tea.KeyMsg)
+	key, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return false, nil
 	}

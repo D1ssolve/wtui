@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/task"
@@ -82,7 +82,7 @@ func TestUpdate_DeleteReleaseRequiresBothConfirmationsAndPreservesMode(t *testin
 				t.Errorf("first confirmation missing %s: %s", remote, m.modal.View())
 			}
 			generation := m.releaseCleanupGeneration
-			updated, confirmCmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+			updated, confirmCmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 			m = updated.(Model)
 			updated, cmd := m.Update(confirmCmd())
 			m = updated.(Model)
@@ -100,7 +100,7 @@ func TestUpdate_DeleteReleaseRequiresBothConfirmationsAndPreservesMode(t *testin
 			if cmd != nil {
 				t.Fatal("stale confirmation executed deletion")
 			}
-			updated, confirmCmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+			updated, confirmCmd = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 			m = updated.(Model)
 			updated, cmd = m.Update(confirmCmd())
 			m = updated.(Model)

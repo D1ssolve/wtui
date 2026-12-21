@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/task"
@@ -42,12 +42,12 @@ func TestE2E_ReleasedCleanupPlansChecksConfirmsAndStartsStreamingExecution(t *te
 	m = cleanupE2EOpenDialogAndSelectRelease(t, m)
 	m = cleanupE2EStageChecklist(t, m, task.ReleaseCleanupSelection{RemoveRelease: true})
 	checklist := m.modal.(*modal.ReleaseCleanupChecklistModal)
-	_, submitCmd := checklist.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, submitCmd := checklist.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	updated, _ := m.Update(submitCmd())
 	m = updated.(Model)
 	m = cleanupE2EStageConfirm(t, m, task.ReleaseCleanupSelection{RemoveRelease: true})
 	confirm := m.modal.(*modal.ReleaseCleanupConfirmModal)
-	_, confirmCmd := confirm.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, confirmCmd := confirm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	updated, executeCmd := m.Update(confirmCmd())
 	m = updated.(Model)
 	if executeCmd == nil || !m.opRunning {
@@ -89,9 +89,9 @@ func TestE2E_ReleaseCleanupChecklistCannotRequestBranchDeletion(t *testing.T) {
 		t.Fatalf("checklist not open: %T", m.modal)
 	}
 	for range 2 {
-		updated, _ := m.Update(tea.KeyMsg{Type: tea.KeySpace})
+		updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 		m = updated.(Model)
-		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 		m = updated.(Model)
 	}
 	checklist := m.modal.(*modal.ReleaseCleanupChecklistModal)
@@ -100,7 +100,7 @@ func TestE2E_ReleaseCleanupChecklistCannotRequestBranchDeletion(t *testing.T) {
 		t.Fatalf("checklist produced branch deletion flags: %+v", scope)
 	}
 
-	updated, enterCmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, enterCmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = updated.(Model)
 	if enterCmd == nil {
 		t.Fatal("checklist enter did not submit")
@@ -120,7 +120,7 @@ func TestE2E_ReleaseCleanupChecklistCannotRequestBranchDeletion(t *testing.T) {
 	if !ok {
 		t.Fatalf("confirm modal = %T", m.modal)
 	}
-	_, confirmCmd := confirm.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, confirmCmd := confirm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	updated, executeCmd := m.Update(confirmCmd())
 	m = updated.(Model)
 	if _, ok := m.modal.(*modal.ReleaseCleanupRemoteConfirmModal); ok {
@@ -165,7 +165,7 @@ func cleanupE2EModel(t *testing.T, mgr task.Manager) Model {
 // the release candidate, and submits, leaving the release replan in flight.
 func cleanupE2EOpenDialogAndSelectRelease(t *testing.T, m Model) Model {
 	t.Helper()
-	updated, keyCmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("D")})
+	updated, keyCmd := m.Update(sendKey("D"))
 	m = updated.(Model)
 	if keyCmd == nil {
 		t.Fatal("D did not emit OpenCleanupDialogMsg")
@@ -241,7 +241,7 @@ func cleanupE2EStart(t *testing.T, m Model) (Model, tea.Cmd) {
 	if _, ok := m.modal.(*modal.ReleaseCleanupChecklistModal); !ok {
 		t.Fatalf("checklist not open: %T", m.modal)
 	}
-	updated, enterCmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, enterCmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = updated.(Model)
 	if enterCmd == nil {
 		t.Fatal("checklist enter did not submit")
@@ -250,7 +250,7 @@ func cleanupE2EStart(t *testing.T, m Model) (Model, tea.Cmd) {
 	m = updated.(Model)
 	m = cleanupE2EStageConfirm(t, m, selection)
 	confirm := m.modal.(*modal.ReleaseCleanupConfirmModal)
-	_, confirmCmd := confirm.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, confirmCmd := confirm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	updated, executeCmd := m.Update(confirmCmd())
 	return updated.(Model), executeCmd
 }

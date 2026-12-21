@@ -5,8 +5,8 @@ import (
 	"github.com/D1ssolve/wtui/internal/tui/theme"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 var _ Modal = (*MergeConfirmDialog)(nil)
@@ -37,7 +37,7 @@ func (d *MergeConfirmDialog) Title() string { return "Confirm Merge Ready MRs" }
 func (d *MergeConfirmDialog) SetTerminalSize(_, _ int) {}
 
 func (d *MergeConfirmDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	keyMsg, ok := msg.(tea.KeyMsg)
+	keyMsg, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return d, nil
 	}

@@ -79,7 +79,7 @@ func TestFailureWithoutLogFile_PointsToStderr(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := sendWindowSize(newTestModel(t, &mockManager{}), 120, 48)
 			updated, _ := m.Update(LoadFailedMsg{Op: "Refresh", Err: tc.err})
-			view := stripANSIForModel(updated.View())
+			view := stripANSIForModel(updated.View().Content)
 			_, next, found := strings.Cut(view, "Next: Check stderr")
 			hint, _, _ := strings.Cut(next, "\n")
 			if !found || !strings.Contains(hint, tc.detail) || strings.Contains(view, "Next: Press L") {

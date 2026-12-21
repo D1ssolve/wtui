@@ -5,8 +5,8 @@ import (
 	"github.com/D1ssolve/wtui/internal/tui/theme"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"gopkg.in/yaml.v3"
 
 	"github.com/D1ssolve/wtui/internal/config"
@@ -35,7 +35,7 @@ func (m *ConfigModal) SetTerminalSize(_ int, height int) {
 }
 
 func (m *ConfigModal) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	if msg, ok := msg.(tea.KeyMsg); ok {
+	if msg, ok := msg.(tea.KeyPressMsg); ok {
 		switch msg.String() {
 		case "esc":
 			return m, func() tea.Msg { return CloseModalMsg{} }

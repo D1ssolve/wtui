@@ -5,10 +5,10 @@ import (
 	"slices"
 	"strings"
 
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/D1ssolve/wtui/internal/gitflow"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -48,7 +48,7 @@ func (b *WorkflowBuilder) ValidatedYAML() (string, error) {
 }
 func (b *WorkflowBuilder) SetTerminalSize(w, h int) {
 	b.parent.SetTerminalSize(w, h)
-	b.input.Width = max(1, b.width()-5)
+	b.input.SetWidth(max(1, b.width()-5))
 }
 func (b *WorkflowBuilder) width() int {
 	return max(1, b.parent.boxWidth()-boxStyle(0).GetHorizontalPadding())
@@ -60,7 +60,7 @@ func (b *WorkflowBuilder) OverlayView() string {
 func (b *WorkflowBuilder) Update(msg tea.Msg) (Modal, tea.Cmd) {
 	fields := builderFields(b.draft)
 	f := fields[b.cursor]
-	key, ok := msg.(tea.KeyMsg)
+	key, ok := msg.(tea.KeyPressMsg)
 	if b.editing {
 		if ok {
 			switch key.String() {

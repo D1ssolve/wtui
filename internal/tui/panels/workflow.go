@@ -3,14 +3,14 @@ package panels
 import (
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 	uitheme "github.com/D1ssolve/wtui/internal/tui/theme"
 )
 
-const (
+var (
 	workflowColorDone    = uitheme.Success
 	workflowColorBlocked = uitheme.Danger
 )

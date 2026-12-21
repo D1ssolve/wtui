@@ -6,9 +6,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/D1ssolve/wtui/internal/task"
 )
@@ -63,8 +63,12 @@ func NewRemoteBranchConflictDialog(taskID, serviceName, branchName, repoPath str
 	ti := textinput.New()
 	ti.Prompt = ""
 	ti.Placeholder = "e.g., -v2"
-	ti.Width = 30
-	ti.PlaceholderStyle = lipgloss.NewStyle().Foreground(modalColorDim)
+	ti.SetWidth(30)
+	styles := ti.Styles()
+	styles.Focused.Placeholder = lipgloss.NewStyle().Foreground(modalColorDim)
+	styles.Blurred.Placeholder = styles.Focused.Placeholder
+	styles.Blurred.Text = styles.Focused.Text
+	ti.SetStyles(styles)
 	d.suffixInput = ti
 
 	return d
@@ -87,7 +91,7 @@ func (d *RemoteBranchConflictDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
 
 func (d *RemoteBranchConflictDialog) updateSelectionMode(msg tea.Msg) (Modal, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "up", "k":
 
@@ -128,7 +132,12 @@ func (d *RemoteBranchConflictDialog) updateSelectionMode(msg tea.Msg) (Modal, te
 
 func (d *RemoteBranchConflictDialog) updateSuffixMode(msg tea.Msg) (Modal, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.PasteMsg:
+		var cmd tea.Cmd
+		d.suffixInput, cmd = d.suffixInput.Update(msg)
+		d.suffixError = ""
+		return d, cmd
+	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "esc":
 

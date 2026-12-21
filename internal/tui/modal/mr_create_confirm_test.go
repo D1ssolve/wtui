@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 func TestMRCreateConfirmDialog_EnterSubmitsForceCreate(t *testing.T) {
@@ -13,7 +13,7 @@ func TestMRCreateConfirmDialog_EnterSubmitsForceCreate(t *testing.T) {
 	if !strings.Contains(view, "api: MR #3 was closed") {
 		t.Fatalf("view missing reason: %q", view)
 	}
-	_, cmd := d.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := d.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("enter produced no command")
 	}
@@ -21,7 +21,7 @@ func TestMRCreateConfirmDialog_EnterSubmitsForceCreate(t *testing.T) {
 	if !ok || msg.TaskID != "IN-1" || msg.Title != "My title" {
 		t.Fatalf("msg = %#v", msg)
 	}
-	_, cmd = d.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	_, cmd = d.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if _, ok := cmd().(CloseModalMsg); !ok {
 		t.Fatalf("esc msg = %#v", cmd())
 	}

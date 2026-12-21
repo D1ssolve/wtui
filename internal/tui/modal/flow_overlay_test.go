@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/D1ssolve/wtui/internal/gitflow"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 )
 
 func TestFlowOverlay_MarksPositionAndListsTransitions(t *testing.T) {
@@ -34,11 +34,11 @@ func TestFlowOverlay_ScrollsWithinHeight(t *testing.T) {
 	if !strings.Contains(stripAnsi(o.View()), "scroll 1-6") {
 		t.Fatalf("expected a scroll hint:\n%s", stripAnsi(o.View()))
 	}
-	o.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("G")})
+	o.Update(sendKey("G"))
 	if !strings.Contains(stripAnsi(o.View()), "released") {
 		t.Fatalf("G must reach the last state:\n%s", stripAnsi(o.View()))
 	}
-	if _, cmd := o.Update(tea.KeyMsg{Type: tea.KeyEsc}); cmd == nil {
+	if _, cmd := o.Update(tea.KeyPressMsg{Code: tea.KeyEsc}); cmd == nil {
 		t.Fatal("esc must close the overlay")
 	}
 }
@@ -49,8 +49,8 @@ func TestFlowOverlay_PresetTabsDrawEachPreset(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := NewFlowOverlay(flow, FlowPosition{TaskType: "feature"})
-	press := func(k tea.KeyMsg) string { o.Update(k); return stripAnsi(o.View()) }
-	right := tea.KeyMsg{Type: tea.KeyRight}
+	press := func(k tea.KeyPressMsg) string { o.Update(k); return stripAnsi(o.View()) }
+	right := tea.KeyPressMsg{Code: tea.KeyRight}
 	if view := stripAnsi(o.View()); !strings.Contains(view, "production prod") || !strings.Contains(view, "▶ feature") {
 		t.Fatalf("current tab must show the configured flow and position:\n%s", view)
 	}
@@ -64,7 +64,7 @@ func TestFlowOverlay_PresetTabsDrawEachPreset(t *testing.T) {
 	if view := press(right); !strings.Contains(view, "production prod") {
 		t.Fatalf("right after the last preset must wrap to the current flow:\n%s", view)
 	}
-	if view := press(tea.KeyMsg{Type: tea.KeyLeft}); !strings.Contains(view, "preset trunk-based") {
+	if view := press(tea.KeyPressMsg{Code: tea.KeyLeft}); !strings.Contains(view, "preset trunk-based") {
 		t.Fatalf("left from current must wrap to the last preset:\n%s", view)
 	}
 }
@@ -84,11 +84,11 @@ func TestFlowOverlay_FramesWideEnoughForChains(t *testing.T) {
 func TestFlowOverlay_PresetStaysVisibleOnSmallScreens(t *testing.T) {
 	flow, _ := gitflow.Resolve(nil)
 	o := NewFlowOverlay(flow, FlowPosition{})
-	o.Update(tea.KeyMsg{Type: tea.KeyRight})
+	o.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	for _, size := range [][2]int{{40, 12}, {60, 16}, {80, 24}} {
 		o.SetTerminalSize(size[0], size[1])
 		for _, key := range []rune{'g', 'j', 'G'} {
-			o.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{key}})
+			o.Update(sendKey(string(key)))
 			view := stripAnsi(o.OverlayView())
 			w, h := lipgloss.Size(view)
 			if w != size[0] || h != size[1] || !strings.Contains(view, "[git-flow]") {

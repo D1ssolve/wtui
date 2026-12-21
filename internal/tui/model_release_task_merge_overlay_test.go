@@ -25,7 +25,7 @@ func TestView_TaskMergeConfirmOverlay_TransitionWidthKeepsGeometry(t *testing.T)
 				t.Fatal("plan-ready must open confirm modal")
 			}
 
-			view := ansi.Strip(m.View())
+			view := ansi.Strip(m.View().Content)
 			lines := strings.Split(view, "\n")
 			if len(lines) > 40 {
 				t.Fatalf("view height = %d, want <= 40", len(lines))

@@ -10,11 +10,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/key"
-	"github.com/charmbracelet/bubbles/list"
-	"github.com/charmbracelet/bubbles/spinner"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/list"
+	"charm.land/bubbles/v2/spinner"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/D1ssolve/wtui/internal/ai"
 	"github.com/D1ssolve/wtui/internal/config"
@@ -278,7 +278,10 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		// do not let the old session run any workflow operations.
 		switch keyMsg := msg.(type) {
 		case tea.WindowSizeMsg:
-		case tea.KeyMsg:
+		case tea.PasteMsg:
+			_, cmd := m.modal.Update(keyMsg)
+			return m, cmd
+		case tea.KeyPressMsg:
 			if key.Matches(keyMsg, m.keymap.ForceQuit) {
 				return m, tea.Quit
 			}
@@ -348,7 +351,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		m.logOverlay.Refresh()
 		return m, logTickCmd()
 
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		if m.shellInput != nil {
 			return m.updateShellInput(msg)
 		}
@@ -2324,11 +2327,25 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case list.FilterMatchesMsg:
-
+	case tea.PasteMsg, list.FilterMatchesMsg:
+		if paste, ok := msg.(tea.PasteMsg); ok {
+			if m.metadataRequest != nil {
+				return m, nil
+			}
+			if m.shellInput != nil {
+				m.shellInput.insert(paste.Content)
+				return m, nil
+			}
+			if m.modal == nil && (m.pipelineView != nil || m.logOverlay != nil) {
+				return m, nil
+			}
+		}
 		if m.modal != nil {
 			newModal, cmd := m.modal.Update(msg)
 			m.modal = newModal
+			if _, ok := msg.(tea.PasteMsg); ok {
+				m.invalidateWorkflowApplyReview()
+			}
 			return m, cmd
 		}
 		switch m.focus {
@@ -2350,13 +2367,13 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case tea.MouseMsg:
+	case tea.MouseWheelMsg:
 		// Allow mouse wheel scrolling on the output panel regardless of focus.
 		switch msg.Button {
-		case tea.MouseButtonWheelUp:
+		case tea.MouseWheelUp:
 			m.outputPanel.ScrollUp(3)
 			return m, nil
-		case tea.MouseButtonWheelDown:
+		case tea.MouseWheelDown:
 			m.outputPanel.ScrollDown(3)
 			return m, nil
 		}
@@ -2365,7 +2382,14 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) View() string {
+func (m Model) View() tea.View {
+	v := tea.NewView(m.render())
+	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
+	return v
+}
+
+func (m Model) render() string {
 	if !m.ready {
 		return "Loading..."
 	}
@@ -3331,7 +3355,7 @@ func partialFailureLines(result task.PartialFailureResult) []string {
 	return lines
 }
 
-func (m Model) updateShellInput(msg tea.KeyMsg) (Model, tea.Cmd) {
+func (m Model) updateShellInput(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc", "ctrl+c":
 		m.shellInput = nil
@@ -3353,15 +3377,15 @@ func (m Model) updateShellInput(msg tea.KeyMsg) (Model, tea.Cmd) {
 		}
 		return m, nil
 	default:
-		if len(msg.Runes) > 0 {
-			runes := []rune(m.shellInput.input)
-			cursor := m.shellInput.cursor
-			runes = append(runes[:cursor], append(msg.Runes, runes[cursor:]...)...)
-			m.shellInput.input = string(runes)
-			m.shellInput.cursor += len(msg.Runes)
-		}
+		m.shellInput.insert(msg.Text)
 		return m, nil
 	}
+}
+
+func (s *shellInputState) insert(text string) {
+	runes := []rune(s.input)
+	s.input = string(runes[:s.cursor]) + text + string(runes[s.cursor:])
+	s.cursor += len([]rune(text))
 }
 
 func errorf(msg string) error {

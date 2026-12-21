@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-
 	"github.com/D1ssolve/wtui/internal/domain"
 )
 
@@ -31,7 +29,7 @@ func TestUpdate_LogsDebugPersistsUntilRestored(t *testing.T) {
 			m.logPath = filepath.Join(t.TempDir(), "wtui.log")
 			appendLogText(t, m.logPath, "")
 			press := func(key string) {
-				updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+				updated, _ := m.Update(sendKey(key))
 				m = updated.(Model)
 			}
 			press("L")

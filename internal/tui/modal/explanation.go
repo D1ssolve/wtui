@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/D1ssolve/wtui/internal/ai"
 	"github.com/D1ssolve/wtui/internal/tui/theme"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -28,7 +28,7 @@ func (m *ExplanationModal) Title() string { return "Why it failed" }
 func (m *ExplanationModal) SetTerminalSize(width, _ int) { m.width = width }
 
 func (m *ExplanationModal) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	if key, ok := msg.(tea.KeyMsg); ok && (key.String() == "esc" || key.String() == "E" || key.String() == "enter") {
+	if key, ok := msg.(tea.KeyPressMsg); ok && (key.String() == "esc" || key.String() == "E" || key.String() == "enter") {
 		return m, func() tea.Msg { return CloseModalMsg{} }
 	}
 	return m, nil

@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/D1ssolve/wtui/internal/ai"
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/logutil"
 	"github.com/D1ssolve/wtui/internal/tui/modal"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 // WorkflowApplyTarget is bound to the startup config snapshot by the caller.
@@ -205,7 +205,7 @@ func (n *workflowApplyNotice) View() string {
 	return n.text + "\n\n[Enter/Esc] Back to draft"
 }
 func (n *workflowApplyNotice) Update(msg tea.Msg) (modal.Modal, tea.Cmd) {
-	if key, ok := msg.(tea.KeyMsg); ok && n.builder != nil {
+	if key, ok := msg.(tea.KeyPressMsg); ok && n.builder != nil {
 		switch key.String() {
 		case "enter", "esc":
 			return n.builder, nil

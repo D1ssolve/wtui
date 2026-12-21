@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/domain"
@@ -29,7 +29,7 @@ type AddReleaseTasksDialog struct {
 }
 
 func NewAddReleaseTasksDialog(releaseID string, tasks []domain.Task, generation uint64) *AddReleaseTasksDialog {
-	return &AddReleaseTasksDialog{releaseID: releaseID, generation: generation, tasks: tasks, selected: map[string]bool{}, viewport: viewport.New(1, 1)}
+	return &AddReleaseTasksDialog{releaseID: releaseID, generation: generation, tasks: tasks, selected: map[string]bool{}, viewport: viewport.New(viewport.WithWidth(1), viewport.WithHeight(1))}
 }
 
 func (d *AddReleaseTasksDialog) Title() string { return "Add Tasks to Release" }
@@ -48,8 +48,8 @@ func (d *AddReleaseTasksDialog) SetPlan(plan task.ReleaseTaskAddPlan) {
 
 func (d *AddReleaseTasksDialog) SetTerminalSize(width, height int) {
 	contentWidth, _ := overlayContentSize(width, height)
-	d.viewport.Width = max(1, contentWidth)
-	d.viewport.Height = max(1, height*70/100-1)
+	d.viewport.SetWidth(max(1, contentWidth))
+	d.viewport.SetHeight(max(1, height*70/100-1))
 }
 
 func (d *AddReleaseTasksDialog) selectedIDs() []string {
@@ -63,7 +63,7 @@ func (d *AddReleaseTasksDialog) selectedIDs() []string {
 }
 
 func (d *AddReleaseTasksDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	keyMsg, ok := msg.(tea.KeyMsg)
+	keyMsg, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return d, nil
 	}
@@ -87,7 +87,7 @@ func (d *AddReleaseTasksDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
 			return d, func() tea.Msg { return ConfirmAddReleaseTasksMsg{ReleaseID: releaseID, Generation: generation} }
 		}
 		return d, nil
-	case " ":
+	case "space":
 		if d.plan == nil && !d.planning && d.cursor < len(d.tasks) {
 			id := d.tasks[d.cursor].ID
 			d.selected[id] = !d.selected[id]
@@ -113,9 +113,9 @@ func (d *AddReleaseTasksDialog) View() string {
 	if d.plan != nil {
 		content = d.planContent()
 	}
-	d.viewport.SetContent(ansi.Wrap(content, d.viewport.Width, " "))
+	d.viewport.SetContent(ansi.Wrap(content, d.viewport.Width(), " "))
 	if d.plan == nil {
-		d.viewport.SetYOffset(d.cursor + 4 - d.viewport.Height/2)
+		d.viewport.SetYOffset(d.cursor + 4 - d.viewport.Height()/2)
 	}
 	return d.viewport.View()
 }

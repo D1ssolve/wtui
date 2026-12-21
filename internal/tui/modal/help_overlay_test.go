@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/domain"
@@ -363,11 +363,11 @@ func TestHelpOverlay_ScrollFooter_NarrowTopMiddleBottomKeepCloseLabel(t *testing
 
 func TestHelpOverlay_QuitKeys(t *testing.T) {
 	for _, tc := range []struct {
-		key  tea.KeyMsg
+		key  tea.KeyPressMsg
 		quit bool
 	}{
-		{key: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}}},
-		{key: tea.KeyMsg{Type: tea.KeyCtrlC}, quit: true},
+		{key: sendKey("q")},
+		{key: tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}, quit: true},
 	} {
 		h := NewHelpOverlay(testHelpSections())
 		_, cmd := h.Update(tc.key)

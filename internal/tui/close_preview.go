@@ -4,12 +4,12 @@ import (
 	"context"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/gitflow"
 	"github.com/D1ssolve/wtui/internal/logutil"
 	"github.com/D1ssolve/wtui/internal/task"
 	"github.com/D1ssolve/wtui/internal/tui/modal"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 func (m Model) startClosePreview(taskID string) (Model, tea.Cmd) {

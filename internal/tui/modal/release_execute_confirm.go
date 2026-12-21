@@ -6,9 +6,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/task"
@@ -46,7 +46,7 @@ func NewReleaseExecuteConfirmDialog(title string, taskIDs []string, versions map
 		taskIDs:  clonedTaskIDs,
 		versions: clonedVersions,
 		preview:  preview,
-		viewport: viewport.New(1, 1),
+		viewport: viewport.New(viewport.WithWidth(1), viewport.WithHeight(1)),
 	}
 	if len(descriptions) > 0 {
 		dialog.description = descriptions[0]
@@ -88,14 +88,14 @@ func (d *ReleaseExecuteConfirmDialog) SetTerminalSize(width, height int) {
 	d.width = width
 	d.height = height
 	contentWidth, _ := overlayContentSize(width, height)
-	d.viewport.Width = max(1, contentWidth)
-	d.viewport.Height = max(1, height*70/100-1)
+	d.viewport.SetWidth(max(1, contentWidth))
+	d.viewport.SetHeight(max(1, height*70/100-1))
 	d.narrowRows = width > 0 && (width < 120 || taskMergeTableWidth(d.taskMergeRows) > contentWidth)
-	d.viewport.SetContent(ansi.Wrap(d.content(), d.viewport.Width, " "))
+	d.viewport.SetContent(ansi.Wrap(d.content(), d.viewport.Width(), " "))
 }
 
 func (d *ReleaseExecuteConfirmDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	keyMsg, ok := msg.(tea.KeyMsg)
+	keyMsg, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return d, nil
 	}
@@ -153,7 +153,7 @@ func (d *ReleaseExecuteConfirmDialog) View() string {
 	if d.width <= 0 || d.height <= 0 {
 		return d.content()
 	}
-	d.viewport.SetContent(ansi.Wrap(d.content(), d.viewport.Width, " "))
+	d.viewport.SetContent(ansi.Wrap(d.content(), d.viewport.Width(), " "))
 	return d.viewport.View()
 }
 

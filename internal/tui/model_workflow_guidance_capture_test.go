@@ -7,9 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
-
 	"github.com/D1ssolve/wtui/internal/domain"
 )
 
@@ -19,9 +16,6 @@ func TestCaptureWorkflowGuidance(t *testing.T) {
 	if dir == "" {
 		t.Skip("WTUI_GUIDANCE_CAPTURE_DIR not set")
 	}
-	previous := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.TrueColor)
-	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
 
 	cases := []struct {
 		name   string
@@ -118,7 +112,7 @@ func TestCaptureWorkflowGuidance(t *testing.T) {
 						}
 						if tc.kind == "hotfix-help" {
 							for range 20 {
-								if strings.Contains(stripANSIForModel(m.View()), "api next: develop:") {
+								if strings.Contains(stripANSIForModel(m.View().Content), "api next: develop:") {
 									break
 								}
 								updated, _ := m.Update(sendKey("j"))
@@ -127,7 +121,7 @@ func TestCaptureWorkflowGuidance(t *testing.T) {
 						}
 					}
 				}
-				raw := m.View()
+				raw := m.View().Content
 				plain := stripANSIForModel(raw)
 				metadata := inspectCapture(name, plain, size.width, size.height, nil, nil)
 				for _, check := range metadata.Checks {

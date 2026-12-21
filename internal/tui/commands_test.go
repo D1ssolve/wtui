@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/forge"
@@ -94,8 +94,8 @@ type processTestModel struct {
 	done *CommandDoneMsg
 }
 
-func (m processTestModel) Init() tea.Cmd { return m.cmd }
-func (m processTestModel) View() string  { return "" }
+func (m processTestModel) Init() tea.Cmd  { return m.cmd }
+func (m processTestModel) View() tea.View { return tea.View{} }
 func (m processTestModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if done, ok := msg.(CommandDoneMsg); ok {
 		m.done = &done

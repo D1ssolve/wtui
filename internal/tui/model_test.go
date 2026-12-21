@@ -16,10 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/D1ssolve/wtui/internal/config"
 	"github.com/D1ssolve/wtui/internal/domain"
@@ -545,7 +544,7 @@ func TestNew_NilLogger_ReturnsError(t *testing.T) {
 func TestView_BeforeWindowSize_ReturnsLoading(t *testing.T) {
 	m := newTestModel(t, &mockManager{})
 
-	view := m.View()
+	view := m.View().Content
 	if view != "Loading..." {
 		t.Errorf("View() before WindowSizeMsg: expected %q, got %q", "Loading...", view)
 	}
@@ -570,16 +569,13 @@ func TestView_AfterWindowSize_NotLoading(t *testing.T) {
 	m := newTestModel(t, &mockManager{})
 	m = sendWindowSize(m, 120, 40)
 
-	view := m.View()
+	view := m.View().Content
 	if view == "Loading..." {
 		t.Error("View() after WindowSizeMsg must not return 'Loading...'")
 	}
 }
 
 func TestView_DoesNotRenderBackgroundColors(t *testing.T) {
-	originalProfile := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.TrueColor)
-	t.Cleanup(func() { lipgloss.SetColorProfile(originalProfile) })
 
 	m := newTestModel(t, &mockManager{})
 	m.tasksPanel.SetTasks([]domain.Task{{ID: "ITPR-209", Phase: "feature"}})
@@ -600,9 +596,9 @@ func TestView_DoesNotRenderBackgroundColors(t *testing.T) {
 		t.Fatal("keycap must render a background")
 	}
 
-	views := map[string]string{"services": m.View()}
+	views := map[string]string{"services": m.View().Content}
 	m.setFocus(FocusReleases)
-	views["releases"] = m.View()
+	views["releases"] = m.View().Content
 	for name, view := range views {
 		for _, match := range background.FindAllStringSubmatch(view, -1) {
 			if match[1] != keycap[1] {
@@ -616,7 +612,7 @@ func TestView_AfterWindowSize_RendersOnlyActiveRightPane(t *testing.T) {
 	m := newTestModel(t, &mockManager{})
 	m = sendWindowSize(m, 140, 40)
 
-	view := stripANSIForModel(m.View())
+	view := stripANSIForModel(m.View().Content)
 	if !strings.Contains(view, "SERVICES") || !strings.Contains(view, "RELEASES") {
 		t.Fatalf("tab strip should show both right panes, got %q", view)
 	}
@@ -624,7 +620,7 @@ func TestView_AfterWindowSize_RendersOnlyActiveRightPane(t *testing.T) {
 		t.Fatalf("default right pane should be services only, got %q", view)
 	}
 	m.setFocus(FocusReleases)
-	view = stripANSIForModel(m.View())
+	view = stripANSIForModel(m.View().Content)
 	if !strings.Contains(view, "No releases yet") {
 		t.Fatalf("release right pane should render, got %q", view)
 	}
@@ -635,7 +631,7 @@ func TestRecalculateDimensions_UsesFullTerminalHeight(t *testing.T) {
 
 	for _, height := range []int{24, 40, 60} {
 		m = sendWindowSize(m, 120, height)
-		view := m.View()
+		view := m.View().Content
 		got := lipgloss.Height(view)
 		if got != height {
 			t.Errorf("View() height for terminal %d = %d, want %d", height, got, height)
@@ -645,7 +641,7 @@ func TestRecalculateDimensions_UsesFullTerminalHeight(t *testing.T) {
 
 func TestView_WideUsesExactTerminalDimensions(t *testing.T) {
 	m := sendWindowSize(newTestModel(t, &mockManager{}), 140, 40)
-	view := m.View()
+	view := m.View().Content
 	if got := lipgloss.Width(view); got != 140 {
 		t.Fatalf("view width = %d, want 140", got)
 	}
@@ -660,7 +656,7 @@ func TestView_NarrowStacksTasksBeforeServices(t *testing.T) {
 	m.servicesPanel.SetServices("IIPR-596", []domain.Service{{Name: "paymentservice"}})
 	m = sendWindowSize(m, 70, 30)
 
-	view := stripANSIForModel(m.View())
+	view := stripANSIForModel(m.View().Content)
 	tasksAt := strings.Index(view, "TASKS")
 	servicesAt := strings.Index(view, "SERVICES")
 	if tasksAt < 0 || servicesAt < 0 || tasksAt >= servicesAt {
@@ -680,7 +676,7 @@ func TestView_ReferenceFixturesKeepHierarchyAndDimensions(t *testing.T) {
 		}})
 		m = sendWindowSize(m, size.width, size.height)
 
-		view := m.View()
+		view := m.View().Content
 		if lipgloss.Width(view) != size.width || lipgloss.Height(view) != size.height {
 			t.Fatalf("%dx%d fixture rendered %dx%d (header=%d tasks=%d services=%d output=%d footer=%d)",
 				size.width, size.height, lipgloss.Width(view), lipgloss.Height(view),
@@ -743,7 +739,7 @@ func TestLoadReposCmdForceRefreshesRepos(t *testing.T) {
 func TestUpdate_QuitKey_ReturnsQuit(t *testing.T) {
 	m := newTestModel(t, &mockManager{})
 
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	_, cmd := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	if cmd == nil {
 		t.Fatal("Ctrl+C must return a cmd")
 	}
@@ -761,25 +757,25 @@ func TestUpdate_Tab_CyclesFocusForward(t *testing.T) {
 		t.Fatalf("expected FocusTasks initially, got %v", m.focus)
 	}
 
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	m = updated.(Model)
 	if m.focus != FocusServices {
 		t.Errorf("after Tab: expected FocusServices, got %v", m.focus)
 	}
 
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	m = updated.(Model)
 	if m.focus != FocusOutput {
 		t.Errorf("after Tab×2: expected FocusOutput, got %v", m.focus)
 	}
 
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	m = updated.(Model)
 	if m.focus != FocusTasks {
 		t.Errorf("after Tab×3: expected FocusTasks, got %v", m.focus)
 	}
 
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	m = updated.(Model)
 	if m.focus != FocusServices {
 		t.Errorf("after Tab×4: expected FocusServices, got %v", m.focus)
@@ -789,7 +785,7 @@ func TestUpdate_Tab_CyclesFocusForward(t *testing.T) {
 func TestUpdate_HelpKey_OpensHelpModal(t *testing.T) {
 	m := newTestModel(t, &mockManager{})
 
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("?")})
+	updated, _ := m.Update(sendKey("?"))
 	m = updated.(Model)
 	if m.modal == nil {
 		t.Fatal("'?' must open a modal")
@@ -803,7 +799,7 @@ func TestUpdate_KeyR_OnTasksOpensRider(t *testing.T) {
 	m := newTestModel(t, &mockManager{})
 	m.tasksPanel.SetTasks([]domain.Task{{ID: "IN-222", Dir: "/tmp/IN-222"}})
 
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("R")})
+	_, cmd := m.Update(sendKey("R"))
 	if cmd == nil {
 		t.Fatal("R on Tasks must return RiderTaskMsg command")
 	}
@@ -819,7 +815,7 @@ func releaseFolderTestModel(t *testing.T, dir string) Model {
 	m.tasksPanel.SetTasks([]domain.Task{{ID: "unrelated-task", Dir: t.TempDir()}})
 	m.releasesPanel.SetReleases([]domain.Release{{ID: "first", Dir: t.TempDir()}, {ID: "selected", Dir: dir}})
 	m.setFocus(FocusReleases)
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	return updated.(Model)
 }
 
@@ -831,7 +827,7 @@ func TestUpdate_ReleaseFolderActions_TargetAndDuplicateGuard(t *testing.T) {
 			dir := t.TempDir()
 			m := releaseFolderTestModel(t, dir)
 			m.cfg.Editor = executable
-			updated, dispatch := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+			updated, dispatch := m.Update(sendKey(key))
 			if dispatch == nil {
 				t.Fatal("key did not dispatch release action")
 			}
@@ -889,7 +885,7 @@ func TestUpdate_ReleaseFolderActions_Guards(t *testing.T) {
 				m := releaseFolderTestModel(t, t.TempDir())
 				rel := *m.releasesPanel.SelectedRelease()
 				tc.block(&m)
-				if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)}); cmd != nil {
+				if _, cmd := m.Update(sendKey(key)); cmd != nil {
 					t.Fatalf("%s dispatched blocked key", key)
 				}
 				var action tea.Msg = panels.OpenReleaseEditorMsg{ReleaseID: rel.ID, ReleaseDir: rel.Dir}
@@ -927,7 +923,7 @@ func TestUpdate_KeyO_OnTasksPreservesWorkspaceAction(t *testing.T) {
 	m := releaseFolderTestModel(t, t.TempDir())
 	m.setFocus(FocusTasks)
 	selected := m.tasksPanel.SelectedTask()
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("O")})
+	_, cmd := m.Update(sendKey("O"))
 	if cmd == nil {
 		t.Fatal("missing task workspace action")
 	}
@@ -940,7 +936,7 @@ func TestUpdate_ReleaseFolderActions_StaleSelection(t *testing.T) {
 	for _, key := range []string{"O", "R"} {
 		for _, changeDir := range []bool{false, true} {
 			m := releaseFolderTestModel(t, t.TempDir())
-			_, dispatch := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+			_, dispatch := m.Update(sendKey(key))
 			if dispatch == nil {
 				t.Fatal("missing action")
 			}
@@ -948,7 +944,7 @@ func TestUpdate_ReleaseFolderActions_StaleSelection(t *testing.T) {
 			if changeDir {
 				m.releasesPanel.SetReleases([]domain.Release{{ID: "selected", Dir: t.TempDir()}})
 			} else {
-				updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
+				updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 				m = updated.(Model)
 			}
 			if _, cmd := m.Update(action); cmd != nil {
@@ -1046,13 +1042,13 @@ func TestUpdate_HelpKey_AfterResize_AllowsScrollToBottom(t *testing.T) {
 	m := newTestModel(t, &mockManager{})
 	m = sendWindowSize(m, 80, 10)
 
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("?")})
+	updated, _ := m.Update(sendKey("?"))
 	m = updated.(Model)
 	if m.modal == nil {
 		t.Fatal("'?' must open a modal")
 	}
 
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnd})
+	updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
 	m = updated.(Model)
 
 	view := stripANSIForModel(m.modal.View())
@@ -1067,7 +1063,7 @@ func TestUpdate_HelpKey_AfterResize_AllowsScrollToBottom(t *testing.T) {
 func TestUpdate_CloseModalMsg_NilsModal(t *testing.T) {
 	m := newTestModel(t, &mockManager{})
 
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("?")})
+	updated, _ := m.Update(sendKey("?"))
 	m = updated.(Model)
 	if m.modal == nil {
 		t.Fatal("precondition failed: modal should be open")
@@ -1114,7 +1110,7 @@ func TestNewWithOptions_InitKeyDrivesDialogAndEmptyHint(t *testing.T) {
 	m := sendWindowSize(newTestModel(t, &mockManager{}), 120, 40)
 	m.repos = []domain.Repo{{Name: "svc1", Path: "/tmp/svc1"}}
 
-	if view := stripANSIForModel(m.View()); !strings.Contains(view, "Press [Z]") || strings.Contains(view, "[i]") {
+	if view := stripANSIForModel(m.View().Content); !strings.Contains(view, "Press [Z]") || strings.Contains(view, "[i]") {
 		t.Fatalf("empty Tasks panel must name the init binding, got %q", view)
 	}
 	if after := press(m, "i"); after.modal != nil {
@@ -1268,7 +1264,7 @@ func TestUpdate_RefreshKeyStartsTaskAndRepoRefresh(t *testing.T) {
 	m := newTestModel(t, mgr)
 	m = sendWindowSize(m, 120, 40)
 
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
+	updated, cmd := m.Update(sendKey("r"))
 	m = updated.(Model)
 	if cmd == nil {
 		t.Fatal("refresh key must return command")
@@ -1384,7 +1380,7 @@ func TestUpdate_QKeyInTasksFocus_IsNoOp(t *testing.T) {
 	m.tasksPanel.SetTasks([]domain.Task{{ID: "ZA-553", Phase: "feature", ParentID: ""}})
 
 	beforeOutput := m.outputPanel.View()
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("Q")})
+	updated, cmd := m.Update(sendKey("Q"))
 	m = updated.(Model)
 
 	if cmd != nil {
@@ -1440,13 +1436,13 @@ func TestUpdate_FocusReleasesAndNewRelease_OpensCreateReleaseDialog(t *testing.T
 	m = sendWindowSize(m, 120, 40)
 	m.tasks = []domain.Task{{ID: "ZA-1", Phase: "feature", Services: []domain.Service{{Name: "api"}}}}
 
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3")})
+	updated, _ := m.Update(sendKey("3"))
 	m = updated.(Model)
 	if m.focus != FocusReleases {
 		t.Fatalf("focus = %v, want FocusReleases", m.focus)
 	}
 
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("N")})
+	updated, cmd := m.Update(sendKey("N"))
 	m = updated.(Model)
 	if cmd == nil {
 		t.Fatal("N should emit open create release dialog command when releases focused")
@@ -1486,7 +1482,7 @@ func TestUpdate_CreateRelease_IntegratedOverlayFlow(t *testing.T) {
 	}
 	requireView := func(wants ...string) {
 		t.Helper()
-		view := stripANSIForModel(m.View())
+		view := stripANSIForModel(m.View().Content)
 		for _, want := range wants {
 			if !strings.Contains(view, want) {
 				t.Fatalf("Model.View missing %q: %s", want, view)
@@ -1497,7 +1493,7 @@ func TestUpdate_CreateRelease_IntegratedOverlayFlow(t *testing.T) {
 		t.Helper()
 		for _, size := range [][2]int{{120, 40}, {80, 24}, {40, 12}, {20, 5}, {1, 1}, {0, 0}, {0, 24}, {80, 0}} {
 			update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-			view := m.View()
+			view := m.View().Content
 			if size[0] == 0 || size[1] == 0 {
 				if view != "" || !m.ready {
 					t.Fatalf("%s: ready zero-size view = %q, ready=%v", phase, view, m.ready)
@@ -1506,7 +1502,7 @@ func TestUpdate_CreateRelease_IntegratedOverlayFlow(t *testing.T) {
 				t.Fatalf("%s: Model.View %dx%d exceeds %v or is empty: %q", phase, w, h, size, view)
 			}
 			if size[0] < 40 || size[1] < 12 {
-				for _, key := range []tea.Msg{sendKey("changed"), tea.KeyMsg{Type: tea.KeySpace}, tea.KeyMsg{Type: tea.KeyEnter}, tea.KeyMsg{Type: tea.KeyCtrlS}} {
+				for _, key := range []tea.Msg{tea.PasteMsg{Content: "changed"}, tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}, tea.KeyPressMsg{Code: tea.KeyEnter}, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}} {
 					if cmd := update(key); cmd != nil {
 						t.Fatalf("%s: tiny input emitted command", phase)
 					}
@@ -1525,26 +1521,26 @@ func TestUpdate_CreateRelease_IntegratedOverlayFlow(t *testing.T) {
 	if _, ok := m.modal.(*modal.CreateReleaseDialog); !ok {
 		t.Fatalf("modal = %T, want CreateReleaseDialog", m.modal)
 	}
-	update(tea.KeyMsg{Type: tea.KeyEnter})
+	update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	requireView("Select at least one root feature task")
 	resizeMatrix("task error")
-	update(tea.KeyMsg{Type: tea.KeySpace})
+	update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 	update(sendKey("/"))
-	update(sendKey("tAsK-099"))
-	if cmd := update(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil {
+	update(tea.PasteMsg{Content: "tAsK-099"})
+	if cmd := update(tea.KeyPressMsg{Code: tea.KeyEnter}); cmd != nil {
 		t.Fatal("search Enter advanced to versions")
 	}
-	update(tea.KeyMsg{Type: tea.KeySpace})
+	update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 	resizeMatrix("filtered selection")
 	requireView("Search: tAsK-099", "1-1/1 of 100; 2 selected", "▸ [x] TASK-099")
 	update(sendKey("/"))
-	update(sendKey("-missing"))
-	update(tea.KeyMsg{Type: tea.KeyEnter})
+	update(tea.PasteMsg{Content: "-missing"})
+	update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	requireView("No matches.", "2 selected")
 	wantIDs := []string{tasks[0].ID, tasks[99].ID}
 	loadVersions := func() {
 		t.Helper()
-		cmd := update(tea.KeyMsg{Type: tea.KeyEnter})
+		cmd := update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		if cmd == nil {
 			t.Fatal("next did not request versions")
 		}
@@ -1563,11 +1559,11 @@ func TestUpdate_CreateRelease_IntegratedOverlayFlow(t *testing.T) {
 		requireView("Enter Versions", "/40 services", "1.2.3")
 	}
 	loadVersions()
-	update(tea.KeyMsg{Type: tea.KeyEsc})
+	update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	resizeMatrix("back to tasks")
 	requireView("Search: tAsK-099-missing", "No matches.", "2 selected")
 	update(sendKey("/"))
-	if cmd := update(tea.KeyMsg{Type: tea.KeyEsc}); cmd != nil {
+	if cmd := update(tea.KeyPressMsg{Code: tea.KeyEsc}); cmd != nil {
 		t.Fatal("search Esc closed dialog")
 	}
 	requireView("▸ [x] TASK-000")
@@ -1576,27 +1572,27 @@ func TestUpdate_CreateRelease_IntegratedOverlayFlow(t *testing.T) {
 	update(sendKey("j"))
 	requireView("▸ [x] TASK-000")
 	loadVersions()
-	update(sendKey("Release 界"))
-	update(tea.KeyMsg{Type: tea.KeyUp})
-	update(tea.KeyMsg{Type: tea.KeyDelete})
-	update(sendKey("bad"))
-	if cmd := update(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil {
+	update(tea.PasteMsg{Content: "Release 界"})
+	update(tea.KeyPressMsg{Code: tea.KeyUp})
+	update(tea.KeyPressMsg{Code: tea.KeyDelete})
+	update(tea.PasteMsg{Content: "bad"})
+	if cmd := update(tea.KeyPressMsg{Code: tea.KeyEnter}); cmd != nil {
 		t.Fatal("invalid version submitted")
 	}
 	resizeMatrix("version error")
 	requireView("Title: Release 界", "▶ svc-39", "Version: bad", "Invalid semver")
-	update(tea.KeyMsg{Type: tea.KeyDelete})
-	update(sendKey("2.0.0"))
-	update(tea.KeyMsg{Type: tea.KeyTab})
-	update(tea.KeyMsg{Type: tea.KeyEnter})
-	update(sendKey("Description 界🙂"))
-	update(tea.KeyMsg{Type: tea.KeyEnter})
-	update(sendKey("second line"))
+	update(tea.KeyPressMsg{Code: tea.KeyDelete})
+	update(tea.PasteMsg{Content: "2.0.0"})
+	update(tea.KeyPressMsg{Code: tea.KeyTab})
+	update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	update(tea.PasteMsg{Content: "Description 界🙂"})
+	update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	update(tea.PasteMsg{Content: "second line"})
 	resizeMatrix("description draft")
 	requireView("Tag description", "second line", hint("[Ctrl+S] save"))
-	update(tea.KeyMsg{Type: tea.KeyCtrlS})
-	update(tea.KeyMsg{Type: tea.KeyShiftTab})
-	cmd := update(tea.KeyMsg{Type: tea.KeyEnter})
+	update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	cmd := update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("valid versions did not submit")
 	}
@@ -1963,13 +1959,13 @@ func TestUpdate_TaskWorkflowLoadedMsg_IgnoresStaleTask(t *testing.T) {
 	m.taskWorkflowGeneration = 2
 	updated, _ := m.Update(TaskWorkflowLoadedMsg{TaskID: "TASK-1", Generation: 1, Workflow: domain.WorkflowSummary{NextAction: "stale action"}})
 	m = updated.(Model)
-	if strings.Contains(m.View(), "stale action") {
+	if strings.Contains(m.View().Content, "stale action") {
 		t.Fatal("stale workflow must not reach the view")
 	}
 
 	updated, _ = m.Update(TaskWorkflowLoadedMsg{TaskID: "TASK-2", Generation: 2, Workflow: domain.WorkflowSummary{NextAction: "merge now"}})
 	m = updated.(Model)
-	if !strings.Contains(m.View(), "merge now") {
+	if !strings.Contains(m.View().Content, "merge now") {
 		t.Fatal("selected task workflow must reach the workflow strip")
 	}
 }
@@ -2087,7 +2083,7 @@ func TestUpdate_ReleaseSelectionChange_RecomputesWorkflow(t *testing.T) {
 
 	updated, _ := m.Update(sendKey("j"))
 	m = updated.(Model)
-	if !strings.Contains(m.View(), "press F to create master MRs") {
+	if !strings.Contains(m.View().Content, "press F to create master MRs") {
 		t.Fatal("release selection change must update workflow")
 	}
 }
@@ -2298,7 +2294,7 @@ func TestUpdate_ShellInputEnterRunsCommand(t *testing.T) {
 	m := newTestModel(t, &mockManager{})
 	m.shellInput = &shellInputState{taskDir: "/tmp/.tasks/IN-001", input: "git status", cursor: len("git status")}
 
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = updated.(Model)
 
 	if m.shellInput != nil || cmd == nil {
@@ -2313,9 +2309,9 @@ func TestUpdate_ShellInputEditsRunes(t *testing.T) {
 	m := newTestModel(t, &mockManager{})
 	m.shellInput = &shellInputState{taskDir: "/tmp/.tasks/IN-001"}
 
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("åβ")})
+	updated, _ := m.Update(tea.PasteMsg{Content: "åβ"})
 	m = updated.(Model)
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+	updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	m = updated.(Model)
 
 	if m.shellInput.input != "å" || m.shellInput.cursor != 1 {
@@ -2326,18 +2322,18 @@ func TestUpdate_ShellInputEditsRunes(t *testing.T) {
 func TestUpdate_ShellInputCloseWithoutCommand(t *testing.T) {
 	tests := []struct {
 		name string
-		key  tea.KeyType
+		key  tea.KeyPressMsg
 	}{
-		{name: "empty enter", key: tea.KeyEnter},
-		{name: "escape", key: tea.KeyEsc},
-		{name: "control c", key: tea.KeyCtrlC},
+		{name: "empty enter", key: tea.KeyPressMsg{Code: tea.KeyEnter}},
+		{name: "escape", key: tea.KeyPressMsg{Code: tea.KeyEsc}},
+		{name: "control c", key: tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := newTestModel(t, &mockManager{})
 			m.shellInput = &shellInputState{taskDir: "/tmp/.tasks/IN-001"}
 
-			updated, cmd := m.Update(tea.KeyMsg{Type: tt.key})
+			updated, cmd := m.Update(tt.key)
 			m = updated.(Model)
 			if m.shellInput != nil || cmd != nil {
 				t.Fatalf("shell input = %+v, cmd = %v", m.shellInput, cmd)
@@ -2995,11 +2991,11 @@ func TestUpdate_GitLabPipelineResultOpensFullscreenViewAndEscCloses(t *testing.T
 		Data:        result,
 	})
 	m = updated.(Model)
-	if m.pipelineView == nil || !strings.Contains(stripANSIForModel(m.View()), "compile") {
+	if m.pipelineView == nil || !strings.Contains(stripANSIForModel(m.View().Content), "compile") {
 		t.Fatalf("GitLab pipeline view not opened: %#v", m.pipelineView)
 	}
 
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	m = updated.(Model)
 	if m.pipelineView != nil {
 		t.Fatal("Esc must close pipeline view")

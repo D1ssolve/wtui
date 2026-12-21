@@ -5,9 +5,9 @@ import (
 	"github.com/D1ssolve/wtui/internal/tui/theme"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/task"
@@ -41,7 +41,7 @@ func NewTaskCleanupConfirmModal(preview task.TaskCleanupPreview, generation uint
 		preview:     preview,
 		generation:  generation,
 		fingerprint: fingerprint,
-		viewport:    viewport.New(1, 1),
+		viewport:    viewport.New(viewport.WithWidth(1), viewport.WithHeight(1)),
 	}
 }
 
@@ -58,7 +58,7 @@ func (m *TaskCleanupConfirmModal) SetTerminalSize(width, height int) {
 	contentWidth, contentHeight := overlayContentSize(width, height)
 	m.contentWidth = max(1, contentWidth)
 	m.contentHeight = max(1, contentHeight)
-	m.viewport.Width = m.contentWidth
+	m.viewport.SetWidth(m.contentWidth)
 	headerH := wrappedHeight(m.header(), m.contentWidth)
 	footerH := wrappedHeight(m.footer(true), m.contentWidth)
 	// Header plus footer must leave at least one body line, otherwise the box
@@ -67,9 +67,9 @@ func (m *TaskCleanupConfirmModal) SetTerminalSize(width, height int) {
 	if m.cropped {
 		return
 	}
-	m.viewport.Height = max(1, m.contentHeight-headerH-footerH)
-	wrapped := ansi.Wrap(m.body(), m.viewport.Width, "/")
-	m.scrollable = strings.Count(wrapped, "\n")+1 > m.viewport.Height
+	m.viewport.SetHeight(max(1, m.contentHeight-headerH-footerH))
+	wrapped := ansi.Wrap(m.body(), m.viewport.Width(), "/")
+	m.scrollable = strings.Count(wrapped, "\n")+1 > m.viewport.Height()
 	m.viewport.SetContent(wrapped)
 }
 
@@ -79,7 +79,7 @@ func (m *TaskCleanupConfirmModal) usable() bool {
 }
 
 func (m *TaskCleanupConfirmModal) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	keyMsg, ok := msg.(tea.KeyMsg)
+	keyMsg, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return m, nil
 	}
@@ -90,7 +90,7 @@ func (m *TaskCleanupConfirmModal) Update(msg tea.Msg) (Modal, tea.Cmd) {
 		}
 		result := ConfirmTaskCleanupMsg{TaskID: m.preview.TaskID, Generation: m.generation, Fingerprint: m.fingerprint, DeleteRemoteTaskBranches: m.deleteRemote, Force: m.force}
 		return m, func() tea.Msg { return result }
-	case " ":
+	case "space":
 		m.deleteRemote = !m.deleteRemote
 		return m, nil
 	case "f":
@@ -222,7 +222,7 @@ func (m *TaskCleanupRemoteConfirmModal) Fingerprint() [32]byte    { return m.fin
 func (m *TaskCleanupRemoteConfirmModal) Force() bool              { return m.force }
 func (m *TaskCleanupRemoteConfirmModal) SetTerminalSize(_, _ int) {}
 func (m *TaskCleanupRemoteConfirmModal) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	if keyMsg, ok := msg.(tea.KeyMsg); ok {
+	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
 		switch keyMsg.String() {
 		case "enter", "y":
 			result := ConfirmRemoteTaskCleanupMsg{TaskID: m.preview.TaskID, Generation: m.generation, Fingerprint: m.fingerprint, Force: m.force}

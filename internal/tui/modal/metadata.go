@@ -6,11 +6,11 @@ import (
 	"slices"
 	"strings"
 
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/D1ssolve/wtui/internal/ai"
-	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -119,7 +119,7 @@ func (e *MetadataEditor) updateMetadata(msg tea.Msg) (bool, tea.Cmd) {
 		if !e.dirty {
 			return true, nil
 		}
-		if key, ok := msg.(tea.KeyMsg); ok {
+		if key, ok := msg.(tea.KeyPressMsg); ok {
 			switch key.String() {
 			case "y":
 				e.dirty = false
@@ -130,7 +130,7 @@ func (e *MetadataEditor) updateMetadata(msg tea.Msg) (bool, tea.Cmd) {
 		}
 		return true, nil
 	}
-	if key, ok := msg.(tea.KeyMsg); ok && key.String() == "ctrl+e" && !e.editing {
+	if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == "ctrl+e" && !e.editing {
 		if len(e.fields) == 0 {
 			e.setMetadataField("title", "Review title", "")
 			e.setMetadataField("description", "Review description", "")
@@ -148,7 +148,7 @@ func (e *MetadataEditor) updateMetadata(msg tea.Msg) (bool, tea.Cmd) {
 	if !e.editing {
 		return false, nil
 	}
-	if key, ok := msg.(tea.KeyMsg); ok {
+	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.String() {
 		case "ctrl+s", "esc":
 			e.fields[e.selected].value = e.editor.Value()

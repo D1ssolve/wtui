@@ -2,18 +2,19 @@ package panels
 
 import (
 	"fmt"
+	"image/color"
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 	uitheme "github.com/D1ssolve/wtui/internal/tui/theme"
 )
 
-const (
+var (
 	releasesColorReleased            = uitheme.Success
 	releasesColorInProgress          = uitheme.Warning
 	releasesColorFailed              = uitheme.Danger
@@ -96,7 +97,7 @@ func (p ReleasesPanel) Update(msg tea.Msg) (ReleasesPanel, tea.Cmd) {
 	}
 
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "j", "down":
 			if p.cursor < len(p.releases)-1 {
@@ -224,7 +225,7 @@ func (p ReleasesPanel) renderList(width, height int) string {
 		line = ansi.Truncate(line, max(0, width-2), "…")
 		style := uitheme.GlassBorder(uitheme.GlassHighlight).
 			Foreground(colorNormal).
-			Width(max(0, width-2))
+			Width(width)
 		if i == p.cursor {
 			style = style.Bold(true).BorderTopForeground(panelColorPrimary).BorderLeftForeground(panelColorPrimary)
 		}
@@ -282,7 +283,7 @@ func fitLines(lines []string, height int) string {
 	return strings.Join(lines, "\n")
 }
 
-func releaseStatusColor(status domain.ReleaseStatus) lipgloss.Color {
+func releaseStatusColor(status domain.ReleaseStatus) color.Color {
 	switch status {
 	case domain.ReleaseStatusReleased:
 		return releasesColorReleased

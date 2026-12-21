@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/D1ssolve/wtui/internal/gitflow"
 )
@@ -18,7 +18,7 @@ func importTestFlow() *gitflow.ResolvedGitFlow {
 
 func typeImportBranch(d *ImportRemoteBranchDialog, branch string) {
 	for _, r := range branch {
-		_, _ = d.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		_, _ = d.Update(sendKey(string(r)))
 	}
 }
 
@@ -26,7 +26,7 @@ func TestImportRemoteBranchDialog_Enter_EmitsRemoteInit(t *testing.T) {
 	d := NewImportRemoteBranchDialog(importTestFlow(), "feature/")
 	typeImportBranch(d, " feature/ZA-123 ")
 
-	_, cmd := d.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := d.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("enter must submit")
 	}
@@ -44,7 +44,7 @@ func TestImportRemoteBranchDialog_UnknownPrefix_ShowsErrorAndDoesNotSubmit(t *te
 	d := NewImportRemoteBranchDialog(importTestFlow(), "feature/")
 	typeImportBranch(d, "bugfix/ZA-1")
 
-	_, cmd := d.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := d.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd != nil {
 		t.Fatalf("unknown prefix must not submit, got %T", cmd())
 	}

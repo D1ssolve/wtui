@@ -6,10 +6,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 )
 
-const KeycapBackground = lipgloss.Color("#2A3550")
+var KeycapBackground = lipgloss.Color("#2A3550")
 
 var (
 	keycapStyle = lipgloss.NewStyle().Foreground(Text).Background(KeycapBackground).Bold(true).Padding(0, 1)

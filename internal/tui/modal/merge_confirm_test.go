@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 func TestMergeConfirmDialog_ViewListsStatusesAndBlockers(t *testing.T) {
@@ -23,13 +23,13 @@ func TestMergeConfirmDialog_ViewListsStatusesAndBlockers(t *testing.T) {
 
 func TestMergeConfirmDialog_ConfirmAndCancel(t *testing.T) {
 	d := NewMergeConfirmDialog("", "rel-1", "", nil)
-	_, cmd := d.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := d.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	confirm, ok := execCmd(cmd).(ConfirmMergeMsg)
 	if !ok || confirm.ReleaseID != "rel-1" || confirm.TaskID != "" {
 		t.Fatalf("confirm = %#v, want release rel-1", execCmd(cmd))
 	}
 
-	_, cmd = d.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	_, cmd = d.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if _, ok := execCmd(cmd).(CloseModalMsg); !ok {
 		t.Fatalf("cancel = %T, want CloseModalMsg", execCmd(cmd))
 	}
@@ -37,7 +37,7 @@ func TestMergeConfirmDialog_ConfirmAndCancel(t *testing.T) {
 
 func TestMergeConfirmDialog_ConfirmIncludesServiceName(t *testing.T) {
 	d := NewMergeConfirmDialog("TASK-1", "", "api", nil)
-	_, cmd := d.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := d.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	confirm, ok := execCmd(cmd).(ConfirmMergeMsg)
 	if !ok || confirm.TaskID != "TASK-1" || confirm.ServiceName != "api" {
 		t.Fatalf("confirm = %#v, want task TASK-1 service api", execCmd(cmd))
@@ -58,7 +58,7 @@ func TestMergeConfirmDialog_StatusCheckBlockerDoesNotOfferServiceUpdate(t *testi
 		}
 	}
 
-	_, cmd := d.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
+	_, cmd := d.Update(sendKey("u"))
 	if cmd != nil {
 		t.Fatalf("u started automatic recovery: %T", execCmd(cmd))
 	}

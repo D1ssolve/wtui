@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/list"
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/list"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/domain"
@@ -89,7 +89,7 @@ func (m *TrackerInbox) createTask(issue tracker.Issue) tea.Cmd {
 }
 
 func (m *TrackerInbox) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	if key, ok := msg.(tea.KeyMsg); ok && m.list.FilterState() != list.Filtering {
+	if key, ok := msg.(tea.KeyPressMsg); ok && m.list.FilterState() != list.Filtering {
 		item, selected := m.list.SelectedItem().(trackerIssueItem)
 		switch key.String() {
 		case "esc":
@@ -147,7 +147,7 @@ func (v *TrackerIssueView) Title() string { return v.issue.Key + ": " + v.issue.
 
 func (v *TrackerIssueView) SetTerminalSize(width, height int) {
 	w := max(40, min(100, width-12))
-	v.viewport = viewport.New(w, max(5, min(30, height-10)))
+	v.viewport = viewport.New(viewport.WithWidth(w), viewport.WithHeight(max(5, min(30, height-10))))
 	v.viewport.SetContent(v.body(w))
 	if v.inbox != nil {
 		v.inbox.SetTerminalSize(width, height)
@@ -173,7 +173,7 @@ func (v *TrackerIssueView) body(width int) string {
 }
 
 func (v *TrackerIssueView) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	if key, ok := msg.(tea.KeyMsg); ok {
+	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.String() {
 		case "esc":
 			if v.inbox != nil {

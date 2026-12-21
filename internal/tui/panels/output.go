@@ -1,19 +1,20 @@
 package panels
 
 import (
+	"image/color"
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/logutil"
 	uitheme "github.com/D1ssolve/wtui/internal/tui/theme"
 )
 
-const (
+var (
 	outColorDim    = colorDim
 	outColorNormal = colorNormal
 )
@@ -30,7 +31,7 @@ type OutputPanel struct {
 func NewOutputPanel(width, height int) OutputPanel {
 	inner := innerDimensions(width, height)
 	vpHeight := max(0, inner.h-1)
-	vp := viewport.New(inner.w, vpHeight)
+	vp := viewport.New(viewport.WithWidth(inner.w), viewport.WithHeight(vpHeight))
 	return OutputPanel{
 		viewport: vp,
 		width:    width,
@@ -70,8 +71,8 @@ func (p *OutputPanel) SetSize(width, height int) {
 	p.height = height
 	inner := innerDimensions(width, height)
 	vpHeight := max(0, inner.h-1)
-	p.viewport.Width = inner.w
-	p.viewport.Height = vpHeight
+	p.viewport.SetWidth(inner.w)
+	p.viewport.SetHeight(vpHeight)
 	p.rebuildContent()
 }
 
@@ -85,7 +86,7 @@ func (p OutputPanel) Update(msg tea.Msg) (OutputPanel, tea.Cmd) {
 	}
 
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "j", "down":
 			p.viewport.ScrollDown(1)
@@ -125,7 +126,7 @@ func (p OutputPanel) View() string {
 	return renderPanelFrame(p.focused, p.width, p.height, title, content)
 }
 
-func outputSymbol(line string) (string, lipgloss.Color) {
+func outputSymbol(line string) (string, color.Color) {
 	lower := strings.ToLower(line)
 	switch {
 	case strings.Contains(lower, "failed=0"):

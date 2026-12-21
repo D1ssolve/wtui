@@ -36,8 +36,8 @@ func TestUpdate_TaskSelectionChangedMsg_DelayedSelectionDoesNotResetWorkflow(t *
 	m = updated.(Model)
 	m = loadWorkflowForSelection(t, m, "TASK-B", "action B")
 
-	if !strings.Contains(stripANSIForModel(m.View()), "action B") {
-		t.Fatalf("precondition: task B workflow shown, got %q", stripANSIForModel(m.View()))
+	if !strings.Contains(stripANSIForModel(m.View().Content), "action B") {
+		t.Fatalf("precondition: task B workflow shown, got %q", stripANSIForModel(m.View().Content))
 	}
 
 	updated, cmd := m.Update(panels.TaskSelectionChangedMsg{TaskID: "TASK-A"})
@@ -48,8 +48,8 @@ func TestUpdate_TaskSelectionChangedMsg_DelayedSelectionDoesNotResetWorkflow(t *
 	if m.taskWorkflowPending {
 		t.Fatal("delayed selection message must not mark the workflow pending")
 	}
-	if !strings.Contains(stripANSIForModel(m.View()), "action B") {
-		t.Fatalf("delayed TaskSelectionChangedMsg reset the current workflow: %q", stripANSIForModel(m.View()))
+	if !strings.Contains(stripANSIForModel(m.View().Content), "action B") {
+		t.Fatalf("delayed TaskSelectionChangedMsg reset the current workflow: %q", stripANSIForModel(m.View().Content))
 	}
 }
 
@@ -70,8 +70,8 @@ func TestUpdate_TaskSelectionChangedMsg_DelayedMidSelectionDoesNotResetWorkflow(
 	m = updated.(Model)
 	m = loadWorkflowForSelection(t, m, "TASK-A", "action A again")
 
-	if !strings.Contains(stripANSIForModel(m.View()), "action A again") {
-		t.Fatalf("precondition: task A workflow shown, got %q", stripANSIForModel(m.View()))
+	if !strings.Contains(stripANSIForModel(m.View().Content), "action A again") {
+		t.Fatalf("precondition: task A workflow shown, got %q", stripANSIForModel(m.View().Content))
 	}
 
 	updated, cmd := m.Update(panels.TaskSelectionChangedMsg{TaskID: "TASK-B"})
@@ -79,8 +79,8 @@ func TestUpdate_TaskSelectionChangedMsg_DelayedMidSelectionDoesNotResetWorkflow(
 	if cmd != nil {
 		t.Fatal("delayed mid-selection message must not trigger a reload command")
 	}
-	if !strings.Contains(stripANSIForModel(m.View()), "action A again") {
-		t.Fatalf("delayed mid-selection message reset the current workflow: %q", stripANSIForModel(m.View()))
+	if !strings.Contains(stripANSIForModel(m.View().Content), "action A again") {
+		t.Fatalf("delayed mid-selection message reset the current workflow: %q", stripANSIForModel(m.View().Content))
 	}
 }
 
@@ -165,7 +165,7 @@ func TestModelView_WorkflowStrip_ReleaseIgnoresHiddenTaskService(t *testing.T) {
 	m = updated.(Model)
 	m.setFocus(FocusReleases)
 
-	view := stripANSIForModel(m.View())
+	view := stripANSIForModel(m.View().Content)
 	if !strings.Contains(view, "REL-1") {
 		t.Fatalf("precondition: release strip shown, got %q", view)
 	}

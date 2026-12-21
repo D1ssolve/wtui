@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/gitflow"
 	"github.com/D1ssolve/wtui/internal/task"
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 type operationCancellation struct {
@@ -31,7 +31,7 @@ func (m *Model) startOperation(label string, cancellable bool) context.Context {
 	return ctx
 }
 
-func (m *Model) handleOperationCancelKey(msg tea.KeyMsg) bool {
+func (m *Model) handleOperationCancelKey(msg tea.KeyPressMsg) bool {
 	op := &m.operationCancellation
 	if !m.opRunning {
 		return false

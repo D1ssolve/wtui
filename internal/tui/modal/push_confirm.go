@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 var _ Modal = (*PushConfirmDialog)(nil)
@@ -36,7 +36,7 @@ func (d *PushConfirmDialog) Title() string { return "Confirm Push" }
 func (d *PushConfirmDialog) SetTerminalSize(width, height int) {}
 
 func (d *PushConfirmDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	keyMsg, ok := msg.(tea.KeyMsg)
+	keyMsg, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return d, nil
 	}

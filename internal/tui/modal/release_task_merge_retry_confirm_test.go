@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/task"
@@ -93,8 +93,8 @@ func TestReleaseTaskMergeRetryConfirmDialog_NarrowWidthWrapsCriticalText(t *test
 		t.Fatalf("narrow view clips retry warning: %s", view)
 	}
 	for _, line := range strings.Split(view, "\n") {
-		if width := ansi.StringWidth(line); width > d.viewport.Width {
-			t.Fatalf("line width = %d, want <= %d: %q", width, d.viewport.Width, line)
+		if width := ansi.StringWidth(line); width > d.viewport.Width() {
+			t.Fatalf("line width = %d, want <= %d: %q", width, d.viewport.Width(), line)
 		}
 	}
 }

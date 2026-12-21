@@ -5,9 +5,9 @@ import (
 	"github.com/D1ssolve/wtui/internal/tui/theme"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 type ConvertHotfixDialog struct {
@@ -24,7 +24,7 @@ func NewConvertHotfixDialog(sourceTaskID, targetTaskID string) *ConvertHotfixDia
 	input.Prompt = ""
 	input.Placeholder = "Target TASK ID"
 	input.SetValue(targetTaskID)
-	input.Width = 36
+	input.SetWidth(36)
 	input.Focus()
 	return &ConvertHotfixDialog{sourceTaskID: sourceTaskID, targetInput: input}
 }
@@ -34,7 +34,7 @@ func (d *ConvertHotfixDialog) Title() string { return "Convert Hotfix" }
 func (d *ConvertHotfixDialog) SetTerminalSize(_, _ int) {}
 
 func (d *ConvertHotfixDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	if key, ok := msg.(tea.KeyMsg); ok {
+	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.String() {
 		case "esc":
 			return d, func() tea.Msg { return CloseModalMsg{} }

@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/list"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/list"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/gitflow"
@@ -56,8 +56,12 @@ func NewAddDialog(taskID string, repos []domain.Repo, existingServices []string,
 	ti := textinput.New()
 	ti.Prompt = ""
 	ti.Placeholder = "service1 service2 ..."
-	ti.Width = 40
-	ti.PlaceholderStyle = lipgloss.NewStyle().Foreground(modalColorDim)
+	ti.SetWidth(40)
+	styles := ti.Styles()
+	styles.Focused.Placeholder = lipgloss.NewStyle().Foreground(modalColorDim)
+	styles.Blurred.Placeholder = styles.Focused.Placeholder
+	styles.Blurred.Text = styles.Focused.Text
+	ti.SetStyles(styles)
 	ti.Focus()
 
 	d.input = ti
@@ -65,14 +69,14 @@ func NewAddDialog(taskID string, repos []domain.Repo, existingServices []string,
 	d.prefixInput = textinput.New()
 	d.prefixInput.Prompt = ""
 	d.prefixInput.Placeholder = "feature/"
-	d.prefixInput.Width = 40
-	d.prefixInput.PlaceholderStyle = lipgloss.NewStyle().Foreground(modalColorDim)
+	d.prefixInput.SetWidth(40)
+	d.prefixInput.SetStyles(styles)
 
 	d.baseInput = textinput.New()
 	d.baseInput.Prompt = ""
 	d.baseInput.Placeholder = "develop"
-	d.baseInput.Width = 40
-	d.baseInput.PlaceholderStyle = lipgloss.NewStyle().Foreground(modalColorDim)
+	d.baseInput.SetWidth(40)
+	d.baseInput.SetStyles(styles)
 
 	if d.hasRepos {
 		items := make([]list.Item, len(filteredRepos))
@@ -117,11 +121,12 @@ func (d *AddDialog) SetTerminalSize(_ int, height int) {
 
 func (d *AddDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		return d.handleKey(msg)
-
 	default:
-
+		if _, paste := msg.(tea.PasteMsg); paste && !d.repoPickerFocused {
+			return d.updateField(msg)
+		}
 		if d.hasRepos {
 			var cmd tea.Cmd
 			d.repoList, cmd = d.repoList.Update(msg)
@@ -136,7 +141,7 @@ func (d *AddDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
 	}
 }
 
-func (d *AddDialog) handleKey(msg tea.KeyMsg) (Modal, tea.Cmd) {
+func (d *AddDialog) handleKey(msg tea.KeyPressMsg) (Modal, tea.Cmd) {
 
 	if d.repoPickerFocused && d.hasRepos && d.repoList.FilterState() == list.Filtering {
 		switch msg.String() {
@@ -196,7 +201,7 @@ func (d *AddDialog) handleKey(msg tea.KeyMsg) (Modal, tea.Cmd) {
 			return SubmitAddMsg{TaskID: taskID, Services: services, BranchType: branchType}
 		}
 
-	case " ":
+	case "space":
 		if d.repoPickerFocused && d.hasRepos {
 			return d, d.toggleSelectedRepo()
 		}
@@ -204,7 +209,7 @@ func (d *AddDialog) handleKey(msg tea.KeyMsg) (Modal, tea.Cmd) {
 	case "f":
 
 		if d.repoPickerFocused && d.hasRepos {
-			filterKey := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}}
+			filterKey := tea.KeyPressMsg{Code: '/', Text: "/"}
 			var cmd tea.Cmd
 			d.repoList, cmd = d.repoList.Update(filterKey)
 			return d, cmd
@@ -223,7 +228,7 @@ func (d *AddDialog) handleKey(msg tea.KeyMsg) (Modal, tea.Cmd) {
 		case "left", "h":
 			d.selectPrevBranchType()
 			return d, nil
-		case "right", "l", " ":
+		case "right", "l", "space":
 			d.selectNextBranchType()
 			return d, nil
 		case "j", "k", "up", "down":
@@ -231,6 +236,10 @@ func (d *AddDialog) handleKey(msg tea.KeyMsg) (Modal, tea.Cmd) {
 		}
 	}
 
+	return d.updateField(msg)
+}
+
+func (d *AddDialog) updateField(msg tea.Msg) (Modal, tea.Cmd) {
 	var cmd tea.Cmd
 	switch d.focusIndexToLogicalFieldIndex() {
 	case initFieldTaskID, initFieldServices:

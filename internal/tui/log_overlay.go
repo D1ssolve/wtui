@@ -11,15 +11,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/tui/theme"
 )
 
-const (
+var (
 	logColorBorder = theme.Primary
 	logColorTitle  = theme.Primary
 	logColorTime   = theme.TextMuted
@@ -69,7 +69,7 @@ type LogOverlay struct {
 
 func NewLogOverlay(logPath string, termW, termH int, filter string) *LogOverlay {
 	vpW, vpH := logViewportDimensions(termW, termH)
-	vp := viewport.New(vpW, vpH)
+	vp := viewport.New(viewport.WithWidth(vpW), viewport.WithHeight(vpH))
 	o := &LogOverlay{
 		logPath:       logPath,
 		filter:        filter,
@@ -223,9 +223,9 @@ func renderLogEntry(entry logEntry, fields map[string]json.RawMessage) parsedLog
 
 func (o *LogOverlay) rebuildContent() {
 	bw, bh := logBoxDimensions(o.termW, o.termH)
-	o.viewport.Width = max(1, bw-4)
+	o.viewport.SetWidth(max(1, bw-4))
 	title, hint := o.chrome()
-	o.viewport.Height = max(1, bh-2-lipgloss.Height(title)-lipgloss.Height(hint))
+	o.viewport.SetHeight(max(1, bh-2-lipgloss.Height(title)-lipgloss.Height(hint)))
 	var visible []string
 	for _, e := range o.entries {
 		if o.filter != "" && e.taskID != o.filter {
@@ -252,12 +252,12 @@ func (o *LogOverlay) rebuildContent() {
 	if o.readErr != nil {
 		visible = append(visible, lipgloss.NewStyle().Foreground(theme.Danger).Render(fmt.Sprintf("Cannot read logs: %v", o.readErr)))
 	}
-	o.viewport.SetContent(ansi.Hardwrap(strings.Join(visible, "\n"), o.viewport.Width, true))
+	o.viewport.SetContent(ansi.Hardwrap(strings.Join(visible, "\n"), o.viewport.Width(), true))
 }
 
 func (o *LogOverlay) Update(msg tea.Msg) (*LogOverlay, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "tab":
 			o.application = !o.application
@@ -342,8 +342,8 @@ func (o *LogOverlay) chrome() (string, string) {
 		hint += "no task"
 	}
 	hint += "\n[j/k] scroll  [g/G] top/bottom  [L/Esc] close"
-	return ansi.Hardwrap(titleStyle.Render(title), o.viewport.Width, true),
-		ansi.Hardwrap(theme.HintLine(hint), o.viewport.Width, true)
+	return ansi.Hardwrap(titleStyle.Render(title), o.viewport.Width(), true),
+		ansi.Hardwrap(theme.HintLine(hint), o.viewport.Width(), true)
 }
 
 func (o *LogOverlay) View() string {
@@ -357,8 +357,8 @@ func (o *LogOverlay) View() string {
 	)
 
 	boxed := theme.FocusedGlassBorder(logColorBorder).
-		Width(bw-4).
-		Height(bh-2).
+		Width(bw-2).
+		Height(bh).
 		Padding(0, 1).
 		Render(content)
 

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 )
@@ -25,7 +25,7 @@ func TestModelView_WorkflowStrip_RendersOnceBelowHeader(t *testing.T) {
 		NextAction: "merge now",
 	})
 
-	view := stripANSIForModel(m.View())
+	view := stripANSIForModel(m.View().Content)
 	if n := strings.Count(view, "ⓘ merge now"); n != 1 {
 		t.Fatalf("workflow action must render exactly once, got %d: %q", n, view)
 	}
@@ -41,7 +41,7 @@ func TestModelView_WorkflowStrip_RendersOnceBelowHeader(t *testing.T) {
 
 func TestModelView_WorkflowStrip_NoSelection_RendersNothing(t *testing.T) {
 	m := sendWindowSize(newTestModel(t, &mockManager{}), 120, 40)
-	view := stripANSIForModel(m.View())
+	view := stripANSIForModel(m.View().Content)
 	if strings.Contains(view, "ⓘ") {
 		t.Fatalf("no selection must render no workflow strip: %q", view)
 	}
@@ -55,7 +55,7 @@ func TestModelView_WorkflowFailureShowsRecovery(t *testing.T) {
 	})
 	m = updated.(Model)
 
-	view := stripANSIForModel(m.View())
+	view := stripANSIForModel(m.View().Content)
 	for _, text := range []string{"Could not load task workflow", "Next:", "press r", "fetch origin failed"} {
 		if !strings.Contains(view, text) {
 			t.Errorf("workflow failure missing %q:\n%s", text, view)
@@ -74,7 +74,7 @@ func TestModelView_WorkflowStrip_ReleaseContext(t *testing.T) {
 	m = updated.(Model)
 	m.setFocus(FocusReleases)
 
-	view := stripANSIForModel(m.View())
+	view := stripANSIForModel(m.View().Content)
 	if !strings.Contains(view, "REL-1") || !strings.Contains(view, "v1.2.3") {
 		t.Fatalf("strip missing release identity/version: %q", view)
 	}
@@ -95,7 +95,7 @@ func TestModelView_WorkflowStrip_ShowsSelectedServiceGuidance(t *testing.T) {
 		},
 	})
 
-	view := stripANSIForModel(m.View())
+	view := stripANSIForModel(m.View().Content)
 	if !strings.Contains(view, "api: merge blocked: need rebase") {
 		t.Fatalf("strip missing blocked guidance row: %q", view)
 	}
@@ -111,7 +111,7 @@ func TestModelView_WorkflowStrip_SmallTerminalBounded(t *testing.T) {
 		NextAction: "merge now",
 	})
 
-	view := m.View()
+	view := m.View().Content
 	for i, line := range strings.Split(view, "\n") {
 		if w := lipgloss.Width(line); w > 50 {
 			t.Fatalf("line %d width = %d, want <= 50: %q", i, w, stripANSIForModel(line))

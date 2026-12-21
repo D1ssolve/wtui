@@ -7,11 +7,11 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/key"
-	"github.com/charmbracelet/bubbles/list"
-	"github.com/charmbracelet/bubbles/paginator"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/list"
+	"charm.land/bubbles/v2/paginator"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/domain"
@@ -19,7 +19,7 @@ import (
 	uitheme "github.com/D1ssolve/wtui/internal/tui/theme"
 )
 
-const (
+var (
 	tasksColorNormal = colorNormal
 	tasksColorDim    = colorDim
 )
@@ -301,8 +301,14 @@ func (p TasksPanel) Update(msg tea.Msg) (TasksPanel, tea.Cmd) {
 		if !p.focused {
 			return p, nil
 		}
-		keyMsg, ok := msg.(tea.KeyMsg)
+		keyMsg, ok := msg.(tea.KeyPressMsg)
 		if !ok {
+			if _, paste := msg.(tea.PasteMsg); paste && p.list.FilterState() == list.Filtering {
+				var cmd tea.Cmd
+				p.list, cmd = p.list.Update(msg)
+				p.rebuildRows()
+				return p, cmd
+			}
 			return p, nil
 		}
 		if p.list.FilterState() == list.Filtering {
@@ -367,7 +373,7 @@ func (p TasksPanel) Update(msg tea.Msg) (TasksPanel, tea.Cmd) {
 		return p, cmd
 	}
 
-	if keyMsg, ok := msg.(tea.KeyMsg); ok {
+	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
 		if p.list.FilterState() == list.Filtering {
 			if keyMsg.String() == "esc" {
 				p.list.ResetFilter()
@@ -402,7 +408,7 @@ func (p TasksPanel) Update(msg tea.Msg) (TasksPanel, tea.Cmd) {
 			listMovePage(&p.list, 1)
 			return p, p.selectionChangedCmd()
 		case "f", "/":
-			filterKey := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}}
+			filterKey := tea.KeyPressMsg{Code: '/', Text: "/"}
 			var cmd tea.Cmd
 			p.list, cmd = p.list.Update(filterKey)
 			return p, cmd
@@ -959,8 +965,8 @@ func renderPanelFrame(focused bool, width, height int, title, content string) st
 		return clampLines(title, width, height)
 	}
 	return panelBorderStyle(focused).
-		Width(inner.w).
-		Height(inner.h).
+		Width(width).
+		Height(height).
 		Render(clampLines(content, inner.w, inner.h))
 }
 

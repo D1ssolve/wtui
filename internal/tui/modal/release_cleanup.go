@@ -5,9 +5,9 @@ import (
 	"github.com/D1ssolve/wtui/internal/tui/theme"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/task"
@@ -70,7 +70,7 @@ func NewReleaseCleanupChecklistModal(preview task.ReleaseCleanupPreview) *Releas
 		preview:   preview,
 		selection: selection,
 		rows:      rows,
-		viewport:  viewport.New(1, 1),
+		viewport:  viewport.New(viewport.WithWidth(1), viewport.WithHeight(1)),
 	}
 }
 
@@ -91,7 +91,7 @@ func (m *ReleaseCleanupChecklistModal) SetTerminalSize(width, height int) {
 	contentWidth, contentHeight := overlayContentSize(width, height)
 	m.contentWidth = max(1, contentWidth)
 	m.contentHeight = max(1, contentHeight)
-	m.viewport.Width = m.contentWidth
+	m.viewport.SetWidth(m.contentWidth)
 	m.refreshViewport()
 }
 
@@ -105,9 +105,9 @@ func (m *ReleaseCleanupChecklistModal) refreshViewport() {
 	}
 	headerH := wrappedHeight(m.header(), m.contentWidth)
 	footerH := wrappedHeight(m.footer(true), m.contentWidth)
-	m.viewport.Height = max(1, m.contentHeight-headerH-footerH)
-	wrapped := ansi.Wrap(m.body(), m.viewport.Width, "/")
-	m.scrollable = strings.Count(wrapped, "\n")+1 > m.viewport.Height
+	m.viewport.SetHeight(max(1, m.contentHeight-headerH-footerH))
+	wrapped := ansi.Wrap(m.body(), m.viewport.Width(), "/")
+	m.scrollable = strings.Count(wrapped, "\n")+1 > m.viewport.Height()
 	m.viewport.SetContent(wrapped)
 	if len(m.preview.Blockers) > 0 {
 		m.viewport.GotoBottom()
@@ -115,7 +115,7 @@ func (m *ReleaseCleanupChecklistModal) refreshViewport() {
 }
 
 func (m *ReleaseCleanupChecklistModal) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	keyMsg, ok := msg.(tea.KeyMsg)
+	keyMsg, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return m, nil
 	}
@@ -132,7 +132,7 @@ func (m *ReleaseCleanupChecklistModal) Update(msg tea.Msg) (Modal, tea.Cmd) {
 		}
 		m.selectedIndex = (m.selectedIndex + 1) % len(m.rows)
 		return m, nil
-	case " ":
+	case "space":
 		if len(m.rows) == 0 {
 			return m, nil
 		}
@@ -371,7 +371,7 @@ func (m *ReleaseCleanupConfirmModal) SetTerminalSize(w, h int) {
 func (m *ReleaseCleanupConfirmModal) ReleaseID() string  { return m.preview.ReleaseID }
 func (m *ReleaseCleanupConfirmModal) Generation() uint64 { return m.generation }
 func (m *ReleaseCleanupConfirmModal) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	if keyMsg, ok := msg.(tea.KeyMsg); ok {
+	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
 		switch keyMsg.String() {
 		case "enter", "y":
 			if m.deletion != nil && !m.deletion.usable() {
@@ -423,7 +423,7 @@ func (m *ReleaseCleanupRemoteConfirmModal) SetTerminalSize(w, h int) {
 func (m *ReleaseCleanupRemoteConfirmModal) ReleaseID() string  { return m.preview.ReleaseID }
 func (m *ReleaseCleanupRemoteConfirmModal) Generation() uint64 { return m.generation }
 func (m *ReleaseCleanupRemoteConfirmModal) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	if keyMsg, ok := msg.(tea.KeyMsg); ok {
+	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
 		switch keyMsg.String() {
 		case "enter", "y":
 			if m.deletion != nil && !m.deletion.usable() {

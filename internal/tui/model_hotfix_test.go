@@ -4,11 +4,11 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/forge"
 	"github.com/D1ssolve/wtui/internal/task"
 	"github.com/D1ssolve/wtui/internal/tui/modal"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 func TestHotfixModel_SubmitsConfirmedPlanAndShowsWaiting(t *testing.T) {
@@ -21,7 +21,7 @@ func TestHotfixModel_SubmitsConfirmedPlanAndShowsWaiting(t *testing.T) {
 	if !ok {
 		t.Fatalf("wrong modal: %T", m.modal)
 	}
-	_, submit := d.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, submit := d.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	updated, cmd := m.Update(submit())
 	m = updated.(Model)
 	done, ok := drainCloseCommand(cmd)
@@ -57,8 +57,8 @@ func TestHotfixModel_ServiceMergeKeepsAllTargetsAndForwardsSelection(t *testing.
 	if !strings.Contains(d.View(), "develop") {
 		t.Fatal("second target discarded")
 	}
-	d.Update(tea.KeyMsg{Type: tea.KeyDown})
-	_, confirm := d.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	d.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	_, confirm := d.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	_, cmd := m.Update(confirm())
 	if cmd == nil {
 		t.Fatal("no merge command")

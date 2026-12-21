@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/task"
@@ -31,7 +31,7 @@ func newReleaseDeletionReview(preview task.ReleaseCleanupPreview, remote bool) *
 	if !preview.Selection.DeleteRelease {
 		return nil
 	}
-	return &releaseDeletionReview{preview: preview, remote: remote, viewport: viewport.New(1, 1)}
+	return &releaseDeletionReview{preview: preview, remote: remote, viewport: viewport.New(viewport.WithWidth(1), viewport.WithHeight(1))}
 }
 
 func (m *releaseDeletionReview) header() string {
@@ -67,8 +67,8 @@ func (m *releaseDeletionReview) setSize(width, height int) {
 	if m.cropped {
 		return
 	}
-	m.viewport.Width = m.contentWidth
-	m.viewport.Height = bodyHeight
+	m.viewport.SetWidth(m.contentWidth)
+	m.viewport.SetHeight(bodyHeight)
 	m.viewport.SetContent(ansi.Wrap(m.body(), m.contentWidth, "/"))
 }
 
@@ -77,7 +77,7 @@ func (m *releaseDeletionReview) usable() bool {
 }
 
 func (m *releaseDeletionReview) update(msg tea.Msg) tea.Cmd {
-	if key, ok := msg.(tea.KeyMsg); ok {
+	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.String() {
 		case "g", "home":
 			m.viewport.GotoTop()

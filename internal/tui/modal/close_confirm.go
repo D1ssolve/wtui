@@ -5,10 +5,10 @@ import (
 	"github.com/D1ssolve/wtui/internal/tui/theme"
 	"strings"
 
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/D1ssolve/wtui/internal/ai"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/task"
@@ -31,7 +31,7 @@ func NewCloseTaskConfirmModal(taskInfo domain.Task, plan task.ClosePlan, width, 
 	ti := textinput.New()
 	ti.Prompt = ""
 	ti.Placeholder = "tag version"
-	ti.Width = 20
+	ti.SetWidth(20)
 
 	hasTag := false
 	hasEditableTag := false
@@ -118,7 +118,7 @@ func (m *CloseTaskConfirmModal) Update(msg tea.Msg) (Modal, tea.Cmd) {
 	if handled, cmd := m.updateMetadata(msg); handled {
 		return m, cmd
 	}
-	if keyMsg, ok := msg.(tea.KeyMsg); ok {
+	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
 		switch keyMsg.String() {
 		case "esc":
 			if m.confirmMetadataDiscard() {

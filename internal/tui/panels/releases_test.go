@@ -1,13 +1,14 @@
 package panels
 
 import (
+	"image/color"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 )
@@ -121,12 +122,12 @@ func TestReleasesPanel_Navigation_Bounded(t *testing.T) {
 		t.Fatalf("j at bottom should stay on last item, got %+v", got)
 	}
 
-	p, _ = p.Update(tea.KeyMsg{Type: tea.KeyDown})
+	p, _ = p.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if got := p.SelectedRelease(); got == nil || got.ID != "rel-2" {
 		t.Fatalf("down at bottom should stay on last item, got %+v", got)
 	}
 
-	p, _ = p.Update(tea.KeyMsg{Type: tea.KeyUp})
+	p, _ = p.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	if got := p.SelectedRelease(); got == nil || got.ID != "rel-1" {
 		t.Fatalf("up should move to previous item, got %+v", got)
 	}
@@ -443,36 +444,36 @@ func TestReleaseStatusColor_Mapping(t *testing.T) {
 	tests := []struct {
 		name   string
 		status domain.ReleaseStatus
-		want   string
+		want   color.Color
 	}{
-		{name: "released green", status: domain.ReleaseStatusReleased, want: string(releasesColorReleased)},
-		{name: "validating yellow", status: domain.ReleaseStatusValidating, want: string(releasesColorInProgress)},
-		{name: "merging yellow", status: domain.ReleaseStatusMerging, want: string(releasesColorInProgress)},
-		{name: "branching yellow", status: domain.ReleaseStatusBranching, want: string(releasesColorInProgress)},
-		{name: "tagging yellow", status: domain.ReleaseStatusTagging, want: string(releasesColorInProgress)},
-		{name: "pushing yellow", status: domain.ReleaseStatusPushing, want: string(releasesColorInProgress)},
-		{name: "failed red", status: domain.ReleaseStatusFailed, want: string(releasesColorFailed)},
-		{name: "draft dim", status: domain.ReleaseStatusDraft, want: string(releasesColorDim)},
-		{name: "rejected dim", status: domain.ReleaseStatusRejected, want: string(releasesColorDim)},
-		{name: "awaiting master merge", status: domain.ReleaseStatusAwaitingMasterMerge, want: string(releasesColorAwaitingMasterMerge)},
-		{name: "master merged", status: domain.ReleaseStatusMasterMerged, want: string(releasesColorMasterMerged)},
-		{name: "syncing develop", status: domain.ReleaseStatusSyncingDevelop, want: string(releasesColorSyncingDevelop)},
+		{name: "released green", status: domain.ReleaseStatusReleased, want: releasesColorReleased},
+		{name: "validating yellow", status: domain.ReleaseStatusValidating, want: releasesColorInProgress},
+		{name: "merging yellow", status: domain.ReleaseStatusMerging, want: releasesColorInProgress},
+		{name: "branching yellow", status: domain.ReleaseStatusBranching, want: releasesColorInProgress},
+		{name: "tagging yellow", status: domain.ReleaseStatusTagging, want: releasesColorInProgress},
+		{name: "pushing yellow", status: domain.ReleaseStatusPushing, want: releasesColorInProgress},
+		{name: "failed red", status: domain.ReleaseStatusFailed, want: releasesColorFailed},
+		{name: "draft dim", status: domain.ReleaseStatusDraft, want: releasesColorDim},
+		{name: "rejected dim", status: domain.ReleaseStatusRejected, want: releasesColorDim},
+		{name: "awaiting master merge", status: domain.ReleaseStatusAwaitingMasterMerge, want: releasesColorAwaitingMasterMerge},
+		{name: "master merged", status: domain.ReleaseStatusMasterMerged, want: releasesColorMasterMerged},
+		{name: "syncing develop", status: domain.ReleaseStatusSyncingDevelop, want: releasesColorSyncingDevelop},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := string(releaseStatusColor(tt.status)); got != tt.want {
-				t.Fatalf("releaseStatusColor(%q)=%q, want %q", tt.status, got, tt.want)
+			if got := releaseStatusColor(tt.status); got != tt.want {
+				t.Fatalf("releaseStatusColor(%q)=%v, want %v", tt.status, got, tt.want)
 			}
 		})
 	}
 }
 
 func TestReleaseStatusColor_Prepared(t *testing.T) {
-	got := string(releaseStatusColor(domain.ReleaseStatusPrepared))
-	want := string(releasesColorPrepared)
+	got := releaseStatusColor(domain.ReleaseStatusPrepared)
+	want := releasesColorPrepared
 	if got != want {
-		t.Fatalf("releaseStatusColor(prepared) = %q, want %q", got, want)
+		t.Fatalf("releaseStatusColor(prepared) = %v, want %v", got, want)
 	}
 }
 

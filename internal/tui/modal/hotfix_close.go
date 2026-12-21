@@ -6,13 +6,13 @@ import (
 	"slices"
 	"strings"
 
+	"charm.land/bubbles/v2/textinput"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/D1ssolve/wtui/internal/ai"
 	"github.com/D1ssolve/wtui/internal/task"
 	"github.com/Masterminds/semver/v3"
-	"github.com/charmbracelet/bubbles/textinput"
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -34,7 +34,7 @@ type HotfixCloseModal struct {
 }
 
 func NewHotfixCloseModal(plan task.ClosePlan) *HotfixCloseModal {
-	d := &HotfixCloseModal{plan: plan, viewport: viewport.New(1, 1)}
+	d := &HotfixCloseModal{plan: plan, viewport: viewport.New(viewport.WithWidth(1), viewport.WithHeight(1))}
 	for _, svc := range plan.Services {
 		if svc.TagPlan == nil {
 			continue
@@ -53,7 +53,7 @@ func NewHotfixCloseModal(plan task.ClosePlan) *HotfixCloseModal {
 		}
 		input := textinput.New()
 		input.Prompt = ""
-		input.Width = 22
+		input.SetWidth(22)
 		input.SetValue(tag.Version)
 		d.versions = append(d.versions, hotfixVersionInput{services: []string{svc.ServiceName}, input: input, locked: tag.Locked})
 	}
@@ -66,15 +66,15 @@ func (d *HotfixCloseModal) Title() string { return "Continue Hotfix: " + d.plan.
 func (d *HotfixCloseModal) SetTerminalSize(width, height int) {
 	d.metadataSize(width, height)
 	d.sized = width > 0 && height > 0
-	d.viewport.Width = max(1, width-8)
-	d.viewport.Height = max(5, height*70/100-14)
+	d.viewport.SetWidth(max(1, width-8))
+	d.viewport.SetHeight(max(5, height*70/100-14))
 	d.viewport.SetContent(d.preview())
 }
 func (d *HotfixCloseModal) Update(msg tea.Msg) (Modal, tea.Cmd) {
 	if handled, cmd := d.updateMetadata(msg); handled {
 		return d, cmd
 	}
-	if key, ok := msg.(tea.KeyMsg); ok {
+	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.String() {
 		case "esc":
 			if d.confirmMetadataDiscard() {
@@ -156,14 +156,14 @@ func (d *HotfixCloseModal) View() string {
 	if !d.sized {
 		return header + d.preview() + footer
 	}
-	d.viewport.Width = d.MetadataEditor.width
+	d.viewport.SetWidth(d.MetadataEditor.width)
 	height := d.MetadataEditor.contentHeight
-	d.viewport.Height = height - 1 - wrappedHeight(footer, d.viewport.Width)
-	d.tooSmall = d.viewport.Height < 1
+	d.viewport.SetHeight(height - 1 - wrappedHeight(footer, d.viewport.Width()))
+	d.tooSmall = d.viewport.Height() < 1
 	if d.tooSmall {
 		return "Resize terminal to review hotfix metadata.\n[Esc] cancel"
 	}
-	d.viewport.SetContent(ansi.Wrap(d.preview(), d.viewport.Width, " "))
+	d.viewport.SetContent(ansi.Wrap(d.preview(), d.viewport.Width(), " "))
 	return header + d.viewport.View() + footer
 }
 

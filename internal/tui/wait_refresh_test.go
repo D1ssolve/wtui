@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/gitflow"
 	"github.com/D1ssolve/wtui/internal/task"
 	"github.com/D1ssolve/wtui/internal/tui/modal"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 func TestWaitRefresh_ObservesSelectedReleaseWithoutAdvancing(t *testing.T) {

@@ -1,8 +1,12 @@
 package theme
 
-import "github.com/charmbracelet/lipgloss"
+import (
+	"image/color"
 
-const (
+	"charm.land/lipgloss/v2"
+)
+
+var (
 	Background     = lipgloss.Color("#090E1A")
 	Surface        = lipgloss.Color("#0D1424")
 	SurfaceRaised  = lipgloss.Color("#111A2D")
@@ -20,7 +24,7 @@ const (
 	GlassShadow    = lipgloss.Color("#6B7D99")
 )
 
-func GlassBorder(highlight lipgloss.TerminalColor) lipgloss.Style {
+func GlassBorder(highlight color.Color) lipgloss.Style {
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderTopForeground(highlight).
@@ -29,6 +33,6 @@ func GlassBorder(highlight lipgloss.TerminalColor) lipgloss.Style {
 		BorderRightForeground(GlassShadow)
 }
 
-func FocusedGlassBorder(highlight lipgloss.TerminalColor) lipgloss.Style {
+func FocusedGlassBorder(highlight color.Color) lipgloss.Style {
 	return GlassBorder(highlight).Border(lipgloss.ThickBorder())
 }

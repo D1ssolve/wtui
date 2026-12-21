@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/lipgloss/v2"
 	"github.com/D1ssolve/wtui/internal/tui/theme"
-	"github.com/charmbracelet/lipgloss"
 )
 
 func renderFooter(m Model) string {

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/config"
@@ -337,8 +337,8 @@ func TestReleaseExecuteConfirmDialog_TaskMergeNarrowWidthWrapsCriticalText(t *te
 		t.Fatalf("narrow view clips execution warning: %s", view)
 	}
 	for _, line := range strings.Split(view, "\n") {
-		if width := ansi.StringWidth(line); width > d.viewport.Width {
-			t.Fatalf("line width = %d, want <= %d: %q", width, d.viewport.Width, line)
+		if width := ansi.StringWidth(line); width > d.viewport.Width() {
+			t.Fatalf("line width = %d, want <= %d: %q", width, d.viewport.Width(), line)
 		}
 	}
 }

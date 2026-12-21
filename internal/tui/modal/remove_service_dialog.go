@@ -5,8 +5,8 @@ import (
 	"github.com/D1ssolve/wtui/internal/tui/theme"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 type RemoveServiceDialog struct {
@@ -29,7 +29,7 @@ func (d *RemoveServiceDialog) SetTerminalSize(width, height int) {}
 
 func (d *RemoveServiceDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "f":
 			return d, func() tea.Msg {

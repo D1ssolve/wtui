@@ -3,7 +3,7 @@ package tui
 import (
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/tui/theme"
@@ -56,7 +56,7 @@ func renderHeader(m Model) string {
 
 	return theme.GlassBorder(theme.GlassHighlight).
 		Padding(0, 1).
-		Width(max(0, m.width-2)).
+		Width(m.width).
 		Render(content)
 }
 

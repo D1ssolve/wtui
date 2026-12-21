@@ -4,9 +4,9 @@ import (
 	"github.com/D1ssolve/wtui/internal/tui/theme"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -28,7 +28,7 @@ type MRCreateConfirmDialog struct {
 }
 
 func NewMRCreateConfirmDialog(taskID, title string, services []MRCreateConfirmItem, descriptions ...string) *MRCreateConfirmDialog {
-	d := &MRCreateConfirmDialog{taskID: taskID, title: title, services: append([]MRCreateConfirmItem(nil), services...), width: 80, height: 40, reasons: viewport.New(1, 1)}
+	d := &MRCreateConfirmDialog{taskID: taskID, title: title, services: append([]MRCreateConfirmItem(nil), services...), width: 80, height: 40, reasons: viewport.New(viewport.WithWidth(1), viewport.WithHeight(1))}
 	if len(descriptions) > 0 {
 		d.description = descriptions[0]
 	}
@@ -42,7 +42,7 @@ func (d *MRCreateConfirmDialog) SetTerminalSize(width, height int) {
 }
 
 func (d *MRCreateConfirmDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	keyMsg, ok := msg.(tea.KeyMsg)
+	keyMsg, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return d, nil
 	}
@@ -97,8 +97,8 @@ func (d *MRCreateConfirmDialog) View() string {
 		b.WriteString("\n")
 	}
 	footer := "\n" + theme.HintLine("[PgUp/PgDn] scroll reasons\n[Enter/y] create anyway  [Esc/n] cancel")
-	d.reasons.Width = width
-	d.reasons.Height = max(1, height-lipgloss.Height(header)-lipgloss.Height(footer)+2)
+	d.reasons.SetWidth(width)
+	d.reasons.SetHeight(max(1, height-lipgloss.Height(header)-lipgloss.Height(footer)+2))
 	d.reasons.SetContent(strings.TrimSuffix(b.String(), "\n"))
 	return header + d.reasons.View() + footer
 }

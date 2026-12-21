@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/gitflow"
 	"github.com/D1ssolve/wtui/internal/task"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 type cancellableReleaseManager struct {
@@ -82,13 +82,13 @@ func TestReleaseOperationEscConfirmation(t *testing.T) {
 			case <-stop.Done():
 				t.Fatal("manager did not start")
 			}
-			model, _ = model.Update(tea.KeyMsg{Type: tea.KeyEsc})
-			if got := strings.Contains(model.View(), "[y/N]"); got != (tc.answer != "") {
+			model, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+			if got := strings.Contains(model.View().Content, "[y/N]"); got != (tc.answer != "") {
 				t.Fatalf("Esc confirmation visible = %v; want %v", got, tc.answer != "")
 			}
 			if tc.stale {
 				model, _ = model.Update(ReleaseActionDoneMsg{Generation: 0, Action: "approve", Err: context.Canceled})
-				if !strings.Contains(model.View(), "[y/N]") || managerCtx.Err() != nil {
+				if !strings.Contains(model.View().Content, "[y/N]") || managerCtx.Err() != nil {
 					t.Fatal("stale completion dismissed confirmation or canceled the current manager")
 				}
 			}

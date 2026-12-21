@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/gitflow"
 	"github.com/D1ssolve/wtui/internal/tui/modal"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 func workflowApplyBuilder(t *testing.T) *modal.WorkflowBuilder {
@@ -19,13 +19,13 @@ func workflowApplyBuilder(t *testing.T) *modal.WorkflowBuilder {
 	}
 	browser := modal.NewFlowOverlay(flow, modal.FlowPosition{})
 	browser.SetTerminalSize(100, 24)
-	browser.Update(tea.KeyMsg{Type: tea.KeyRight})
-	next, _ := browser.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'e'}})
+	browser.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	next, _ := browser.Update(sendKey("e"))
 	return next.(*modal.WorkflowBuilder)
 }
 
 func workflowApplyScreen(m Model) string {
-	return strings.Join(strings.Fields(strings.ReplaceAll(stripANSIForModel(m.View()), "┃", " ")), " ")
+	return strings.Join(strings.Fields(strings.ReplaceAll(stripANSIForModel(m.View().Content), "┃", " ")), " ")
 }
 
 func TestWorkflowApplyUnavailableKeepsDraft(t *testing.T) {
@@ -36,7 +36,7 @@ func TestWorkflowApplyUnavailableKeepsDraft(t *testing.T) {
 	if screen := workflowApplyScreen(next); cmd != nil || !strings.Contains(screen, "--config") {
 		t.Fatalf("review without a write capability must explain how to configure it: %s", screen)
 	}
-	next, _ = next.update(tea.KeyMsg{Type: tea.KeyEsc})
+	next, _ = next.update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if next.modal != builder {
 		t.Fatal("dismissing the error did not return to the original draft")
 	}
@@ -66,17 +66,17 @@ func TestWorkflowApplyRequiresCurrentExplicitConfirmation(t *testing.T) {
 		t.Fatal("a stale builder started review")
 	}
 	m = reviewWorkflowForTest(t, m, builder)
-	if !strings.Contains(m.View(), "2 in-flight") {
+	if !strings.Contains(m.View().Content, "2 in-flight") {
 		t.Fatal("review did not present the active count from the manager")
 	}
 	stale := modal.NewWorkflowApplyConfirm(builder, "/tmp/wtui/config.yaml", 2)
 	if _, cmd := m.update(modal.ConfirmWorkflowApplyMsg{Dialog: stale}); cmd != nil {
 		t.Fatal("a different dialog could write")
 	}
-	if _, cmd := m.update(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil || writes != 0 {
+	if _, cmd := m.update(tea.KeyPressMsg{Code: tea.KeyEnter}); cmd != nil || writes != 0 {
 		t.Fatal("review or Enter could write without explicit confirmation")
 	}
-	m, cmd := m.update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	m, cmd := m.update(sendKey("y"))
 	if cmd == nil {
 		t.Fatal("explicit confirmation did not submit")
 	}
@@ -129,7 +129,7 @@ func TestWorkflowApplyFailsClosedWhenReleasesCannotBeCounted(t *testing.T) {
 		if screen := workflowApplyScreen(m); !strings.Contains(screen, "Check release storage") {
 			t.Fatalf("missing actionable release count error: %s", screen)
 		}
-		m, _ = m.update(tea.KeyMsg{Type: tea.KeyEsc})
+		m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEsc})
 		if m.modal != builder {
 			t.Fatal("release inspection failure lost the draft")
 		}
@@ -156,7 +156,7 @@ func TestWorkflowApplyRechecksBusyStateAtConfirmation(t *testing.T) {
 			if cmd != nil {
 				t.Fatal("started a write while busy")
 			}
-			m, _ = m.update(tea.KeyMsg{Type: tea.KeyEsc})
+			m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEsc})
 			if m.modal != builder {
 				t.Fatal("busy confirmation must return to the draft, not leave a reusable approval")
 			}
@@ -186,7 +186,7 @@ func TestWorkflowApplyKeepsDraftOnWriteOrReloadFailure(t *testing.T) {
 			if screen := workflowApplyScreen(m); quit != nil || m.WorkflowReloadRequested() || !strings.Contains(screen, tt.visible) {
 				t.Fatalf("apply failure did not remain visibly distinct from a successful reload: %s", screen)
 			}
-			m, _ = m.update(tea.KeyMsg{Type: tea.KeyEsc})
+			m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEsc})
 			if m.modal != builder {
 				t.Fatal("apply failure lost the original draft")
 			}

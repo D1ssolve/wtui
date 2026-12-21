@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/task"
@@ -131,7 +131,7 @@ func TestUpdate_ReleaseTaskMergePlanReady_OpensConfirmWithRows(t *testing.T) {
 	if m.opRunning {
 		t.Fatal("planning done must clear opRunning")
 	}
-	if view := m.modal.View(); !strings.Contains(view, "abc12345") || !strings.Contains(view, hint("[Enter/y] execute")) {
+	if view := stripANSIForModel(m.modal.View()); !strings.Contains(view, "abc12345") || !strings.Contains(view, hint("[Enter/y] execute")) {
 		t.Fatalf("confirm view missing task MR rows or execute hint: %s", view)
 	}
 }
@@ -281,7 +281,7 @@ func TestUpdate_FocusChangeDuringPlanning_InvalidatesPlanResult(t *testing.T) {
 	m, _ = submitTaskMergeRelease(t, m)
 	generation := m.releaseTaskMerge.generation
 
-	updated, _ := m.Update(sendKey("tab"))
+	updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	m = updated.(Model)
 
 	updated, _ = m.Update(ReleaseTaskMergePlanReadyMsg{Generation: generation, Plan: taskMergeReadyPlan()})

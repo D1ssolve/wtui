@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/task"
@@ -192,7 +192,7 @@ func TestUpdate_ReleaseCleanupPlanningInvalidatedByFocusOrSelectionChange(t *tes
 			m = planned
 			generation := m.releaseCleanupGeneration
 
-			updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(change.key)})
+			updated, _ := m.Update(sendKey(change.key))
 			m = updated.(Model)
 			if m.releaseCleanupRequest != nil || m.opRunning || m.releaseCleanupGeneration == generation {
 				t.Fatalf("planning not invalidated: request=%v running=%v generation=%d", m.releaseCleanupRequest != nil, m.opRunning, m.releaseCleanupGeneration)
@@ -232,8 +232,8 @@ func TestUpdate_ReleaseCleanupStateBlocksRepeatedAndMutatingReleaseActions(t *te
 				{status: domain.ReleaseStatusReleased, msg: panels.DeleteReleaseMsg{ReleaseID: "rel-1"}},
 				{status: domain.ReleaseStatusReleased, msg: panels.OpenCleanupDialogMsg{}},
 				{status: domain.ReleaseStatusDraft, msg: panels.OpenCreateReleaseDialogMsg{}},
-				{status: domain.ReleaseStatusPrepared, msg: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("F")}},
-				{status: domain.ReleaseStatusAwaitingMasterMerge, msg: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("M")}},
+				{status: domain.ReleaseStatusPrepared, msg: sendKey("F")},
+				{status: domain.ReleaseStatusAwaitingMasterMerge, msg: sendKey("M")},
 			} {
 				m.releasesPanel.SetReleases([]domain.Release{{ID: "rel-1", Status: action.status}})
 				updated, cmd := m.Update(action.msg)
@@ -346,7 +346,7 @@ func TestUpdate_ExecutingReleaseCleanupBlocksTaskMutations(t *testing.T) {
 			t.Fatalf("%T escaped cleanup lock: cmd=%v modal=%T generation=%d", msg, cmd, m.modal, m.releaseCleanupExecuting)
 		}
 	}
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("M")})
+	updated, cmd := m.Update(sendKey("M"))
 	m = updated.(Model)
 	if cmd != nil || m.mergeInspection != nil {
 		t.Fatal("task merge key escaped cleanup lock")

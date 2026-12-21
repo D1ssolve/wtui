@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/D1ssolve/wtui/internal/ai"
 	"github.com/D1ssolve/wtui/internal/domain"
@@ -22,12 +22,12 @@ func TestE2E_RightPaneModeIsRememberedByTab(t *testing.T) {
 	m = updated.(Model)
 	updated, _ = m.Update(sendKey("1"))
 	m = updated.(Model)
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	m = updated.(Model)
 	if m.focus != FocusReleases {
 		t.Fatalf("Tab from tasks = %v, want remembered releases pane", m.focus)
 	}
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	m = updated.(Model)
 	if m.focus != FocusOutput {
 		t.Fatalf("Tab from right pane = %v, want output", m.focus)

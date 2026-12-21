@@ -1,9 +1,9 @@
 package modal
 
 import (
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/D1ssolve/wtui/internal/tui/theme"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 )
 
 type ForceTaskCleanupModal struct {
@@ -19,12 +19,12 @@ func (m *ForceTaskCleanupModal) TaskID() string             { return m.taskID }
 func (m *ForceTaskCleanupModal) DeleteRemoteBranches() bool { return m.deleteRemote }
 func (m *ForceTaskCleanupModal) SetTerminalSize(_, _ int)   {}
 func (m *ForceTaskCleanupModal) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	key, ok := msg.(tea.KeyMsg)
+	key, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return m, nil
 	}
 	switch key.String() {
-	case " ":
+	case "space":
 		m.deleteRemote = !m.deleteRemote
 	case "enter", "y":
 		return m, func() tea.Msg {

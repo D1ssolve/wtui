@@ -1,6 +1,6 @@
 package tui
 
-import "github.com/charmbracelet/bubbles/key"
+import "charm.land/bubbles/v2/key"
 
 // initTaskKey opens the init dialog. The Tasks panel matches it and names it in
 // its empty state; the action registry takes its help and palette keys from it.

@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/D1ssolve/wtui/internal/ai"
 	"github.com/D1ssolve/wtui/internal/app"
@@ -384,7 +384,7 @@ func runTUI(configPath string) error {
 			cancelWaitRefresh()
 			return fmt.Errorf("create TUI model: %w", err)
 		}
-		p := tea.NewProgram(model, tea.WithAltScreen(), tea.WithMouseCellMotion())
+		p := tea.NewProgram(model)
 		final, err := p.Run()
 		cancelWaitRefresh()
 		if err != nil || !final.(tui.Model).WorkflowReloadRequested() {

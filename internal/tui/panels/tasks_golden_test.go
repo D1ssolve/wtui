@@ -5,13 +5,14 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/charmbracelet/bubbles/list"
+	"charm.land/bubbles/v2/list"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/D1ssolve/wtui/internal/gitflow"
 )
 
 // The golden files were rendered by this helper on the code before the empty
-// state existed: a list with visible tasks must keep rendering byte for byte.
+// state existed: the plain grid must match byte for byte, including padding.
 
 var populatedCases = []struct {
 	name   string
@@ -52,7 +53,7 @@ func TestTasksPanel_PopulatedView_MatchesGolden(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := renderPopulatedTasks(c.tree, c.filter, c.typing); got != string(want) {
+		if got := ansi.Strip(renderPopulatedTasks(c.tree, c.filter, c.typing)); got != string(want) {
 			t.Errorf("%s: populated view changed\n got:\n%s\nwant:\n%s", c.name, got, want)
 		}
 	}

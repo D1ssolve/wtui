@@ -1,15 +1,16 @@
 package theme
 
 import (
+	"image/color"
 	"testing"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 )
 
 func TestPalette_AuroraValues(t *testing.T) {
 	tests := map[string]struct {
-		got  lipgloss.Color
-		want lipgloss.Color
+		got  color.Color
+		want string
 	}{
 		"border":          {Border, "#50617A"},
 		"border strong":   {BorderStrong, "#8DAECC"},
@@ -25,8 +26,8 @@ func TestPalette_AuroraValues(t *testing.T) {
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			if test.got != test.want {
-				t.Fatalf("color = %q, want %q", test.got, test.want)
+			if test.got != lipgloss.Color(test.want) {
+				t.Fatalf("color = %v, want %q", test.got, test.want)
 			}
 		})
 	}
@@ -46,7 +47,7 @@ func TestFocusedGlassBorder_UsesThickDirectionalEdges(t *testing.T) {
 }
 
 func TestGlassBorder_UsesDirectionalEdges(t *testing.T) {
-	for name, highlight := range map[string]lipgloss.Color{
+	for name, highlight := range map[string]color.Color{
 		"inactive": GlassHighlight,
 		"focused":  Primary,
 	} {

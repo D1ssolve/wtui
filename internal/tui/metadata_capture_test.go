@@ -7,15 +7,13 @@ import (
 	"path/filepath"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/D1ssolve/wtui/internal/ai"
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/forge"
 	"github.com/D1ssolve/wtui/internal/task"
 	"github.com/D1ssolve/wtui/internal/tui/modal"
 	"github.com/D1ssolve/wtui/internal/tui/panels"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
 )
 
 func TestCaptureMetadataFullViews(t *testing.T) {
@@ -23,9 +21,6 @@ func TestCaptureMetadataFullViews(t *testing.T) {
 	if dir == "" {
 		t.Skip("WTUI_CAPTURE_DIR not set")
 	}
-	previous := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.TrueColor)
-	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
 	for _, width := range []int{80, 120} {
 		for _, kind := range []string{"mr", "release", "close", "hotfix", "hotfix-locked"} {
 			for _, state := range []string{"editing", "editing-loading", "loading", "error", "populated", "discard"} {
@@ -35,9 +30,9 @@ func TestCaptureMetadataFullViews(t *testing.T) {
 					dialog := m.modal.(metadataModal)
 					switch state {
 					case "editing":
-						m.modal.Update(tea.KeyMsg{Type: tea.KeyCtrlE})
+						m.modal.Update(tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl})
 					case "editing-loading":
-						m.modal.Update(tea.KeyMsg{Type: tea.KeyCtrlE})
+						m.modal.Update(tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl})
 						dialog.SetMetadataStatus(true, "")
 					case "loading":
 						dialog.SetMetadataStatus(true, "")
@@ -47,12 +42,12 @@ func TestCaptureMetadataFullViews(t *testing.T) {
 						dialog.ApplyMetadataDraft(ai.Draft{Title: "Accepted title", Description: "Accepted body", Services: []ai.ServiceDraft{{Name: "api", Version: "2.0.0", Bump: ai.BumpMajor, Reason: "Breaking API change", TagDescription: "Accepted tag"}}})
 						if state == "discard" {
 							if kind == "mr" || kind == "release" {
-								m.modal.Update(tea.KeyMsg{Type: tea.KeyEsc})
+								m.modal.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 							}
-							m.modal.Update(tea.KeyMsg{Type: tea.KeyEsc})
+							m.modal.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 						}
 					}
-					raw := m.View()
+					raw := m.View().Content
 					plain := stripANSIForModel(raw)
 					contains := []string{"Ctrl+G"}
 					if state == "discard" {
@@ -90,12 +85,12 @@ func captureMetadataModel(t *testing.T, width, height int, kind string) Model {
 	case "mr":
 		d := modal.NewForgeMenuModal("api", forge.ForgeProviderGitLab, width, height)
 		d.SetTaskID("T-1")
-		d.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		d.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		dialog = d
 	case "release":
 		d := modal.NewCreateReleaseDialog([]domain.Task{{ID: "T-1", Phase: "feature", Services: []domain.Service{{Name: "api"}}}}, width, height)
-		d.Update(tea.KeyMsg{Type: tea.KeySpace})
-		d.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		d.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+		d.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		d.Update(panels.ReleaseVersionsLoadedMsg{Versions: map[string]string{"api": "1.0.1"}})
 		dialog = d
 	case "close":

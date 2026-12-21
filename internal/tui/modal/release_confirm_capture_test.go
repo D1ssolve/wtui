@@ -8,17 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/muesli/termenv"
 )
 
 // TestCaptureReleaseConfirmOverlays dumps full final overlays (ANSI + stripped +
 // per-line widths) for visual QA. Runs only when WTUI_CAPTURE_DIR is set.
-// Limitation: tests have no TTY, so lipgloss defaults to the Ascii profile and
-// emits no style bytes. The TrueColor profile is forced for the duration of
-// this test only; hue fidelity against a real terminal theme is not proven,
-// only that style sequences are emitted and geometry is intact.
 func TestCaptureReleaseConfirmOverlays(t *testing.T) {
 	dir := os.Getenv("WTUI_CAPTURE_DIR")
 	if dir == "" {
@@ -27,9 +21,6 @@ func TestCaptureReleaseConfirmOverlays(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	previous := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.TrueColor)
-	defer lipgloss.SetColorProfile(previous)
 
 	blockedRows := taskMergeTestRows()
 	scenarios := map[string]func(termW, termH int) string{

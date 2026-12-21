@@ -6,10 +6,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/list"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/list"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/D1ssolve/wtui/internal/config"
 	"github.com/D1ssolve/wtui/internal/domain"
@@ -111,8 +111,12 @@ func NewInitDialog(defaultBranchPrefix string, repos []domain.Repo, termWidth, t
 		ti := textinput.New()
 		ti.Prompt = ""
 		ti.Placeholder = placeholders[i]
-		ti.Width = 40
-		ti.PlaceholderStyle = lipgloss.NewStyle().Foreground(modalColorDim)
+		ti.SetWidth(40)
+		styles := ti.Styles()
+		styles.Focused.Placeholder = lipgloss.NewStyle().Foreground(modalColorDim)
+		styles.Blurred.Placeholder = styles.Focused.Placeholder
+		styles.Blurred.Text = styles.Focused.Text
+		ti.SetStyles(styles)
 		d.fields[i] = ti
 	}
 
@@ -200,11 +204,12 @@ func (d *InitDialog) SetTerminalSize(_ int, height int) {
 
 func (d *InitDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		return d.handleKey(msg)
-
 	default:
-
+		if _, paste := msg.(tea.PasteMsg); paste && !d.repoPickerFocused {
+			return d.updateField(msg)
+		}
 		if d.hasRepos {
 			var cmd tea.Cmd
 			d.repoList, cmd = d.repoList.Update(msg)
@@ -223,7 +228,7 @@ func (d *InitDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
 	}
 }
 
-func (d *InitDialog) handleKey(msg tea.KeyMsg) (Modal, tea.Cmd) {
+func (d *InitDialog) handleKey(msg tea.KeyPressMsg) (Modal, tea.Cmd) {
 
 	d.errorMsg = ""
 
@@ -259,7 +264,7 @@ func (d *InitDialog) handleKey(msg tea.KeyMsg) (Modal, tea.Cmd) {
 		}
 		return d, d.nextField()
 
-	case " ":
+	case "space":
 		if d.repoPickerFocused && d.hasRepos {
 			return d, d.toggleSelectedRepo()
 		}
@@ -267,7 +272,7 @@ func (d *InitDialog) handleKey(msg tea.KeyMsg) (Modal, tea.Cmd) {
 	case "f":
 
 		if d.repoPickerFocused && d.hasRepos {
-			filterKey := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}}
+			filterKey := tea.KeyPressMsg{Code: '/', Text: "/"}
 			var cmd tea.Cmd
 			d.repoList, cmd = d.repoList.Update(filterKey)
 			return d, cmd
@@ -286,7 +291,7 @@ func (d *InitDialog) handleKey(msg tea.KeyMsg) (Modal, tea.Cmd) {
 		case "left", "h":
 			d.selectPrevBranchType()
 			return d, nil
-		case "right", "l", " ":
+		case "right", "l", "space":
 			d.selectNextBranchType()
 			return d, nil
 		case "j", "k", "up", "down":
@@ -295,6 +300,10 @@ func (d *InitDialog) handleKey(msg tea.KeyMsg) (Modal, tea.Cmd) {
 		}
 	}
 
+	return d.updateField(msg)
+}
+
+func (d *InitDialog) updateField(msg tea.Msg) (Modal, tea.Cmd) {
 	var cmd tea.Cmd
 	fieldIndex := d.focusIndexToFieldIndex()
 	if fieldIndex < 0 || fieldIndex >= len(d.fields) {

@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/D1ssolve/wtui/internal/gitflow"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 func TestWorkflowApplyRequiresVisibleWarningAndExplicitYes(t *testing.T) {
@@ -17,10 +17,10 @@ func TestWorkflowApplyRequiresVisibleWarningAndExplicitYes(t *testing.T) {
 	if view := d.View(); !strings.Contains(view, "2 in-flight") || !strings.Contains(view, "config.yaml") {
 		t.Fatalf("missing warning or target: %s", view)
 	}
-	if _, cmd := d.Update(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil {
+	if _, cmd := d.Update(tea.KeyPressMsg{Code: tea.KeyEnter}); cmd != nil {
 		t.Fatal("Enter must not write")
 	}
-	y := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")}
+	y := sendKey("y")
 	if _, cmd := d.Update(y); cmd == nil || cmd().(ConfirmWorkflowApplyMsg).Dialog != d {
 		t.Fatal("missing explicit confirmation")
 	}
@@ -28,7 +28,7 @@ func TestWorkflowApplyRequiresVisibleWarningAndExplicitYes(t *testing.T) {
 	if _, cmd := d.Update(y); cmd != nil {
 		t.Fatal("confirmation accepted while warning was hidden")
 	}
-	if m, _ := d.Update(tea.KeyMsg{Type: tea.KeyEsc}); m != b {
+	if m, _ := d.Update(tea.KeyPressMsg{Code: tea.KeyEsc}); m != b {
 		t.Fatal("cancel lost draft")
 	}
 }

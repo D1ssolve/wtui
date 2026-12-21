@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/task"
@@ -46,7 +46,7 @@ func TestAddReleaseTasks_SelectPlanConfirm_ExecutesReviewedPlan(t *testing.T) {
 		t.Fatalf("A opened %T, want AddReleaseTasksDialog", m.modal)
 	}
 	m, _ = runModalKey(t, m, sendKey(" "))
-	m, submit := runModalKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, submit := runModalKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if _, ok := submit.(modal.SubmitAddReleaseTasksMsg); !ok {
 		t.Fatalf("enter emitted %T, want SubmitAddReleaseTasksMsg", submit)
 	}
@@ -62,7 +62,7 @@ func TestAddReleaseTasks_SelectPlanConfirm_ExecutesReviewedPlan(t *testing.T) {
 		t.Fatalf("plan result left modal %T without a plan", m.modal)
 	}
 
-	m, confirm := runModalKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, confirm := runModalKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if _, ok := confirm.(modal.ConfirmAddReleaseTasksMsg); !ok {
 		t.Fatalf("enter on a ready plan emitted %T, want ConfirmAddReleaseTasksMsg", confirm)
 	}
@@ -86,13 +86,13 @@ func TestAddReleaseTasks_BlockedPlanCannotBeConfirmed(t *testing.T) {
 	updated, _ := m.Update(sendKey("A"))
 	m = updated.(Model)
 	m, _ = runModalKey(t, m, sendKey(" "))
-	m, submit := runModalKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m, submit := runModalKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	updated, cmd := m.Update(submit)
 	m = updated.(Model)
 	updated, _ = m.Update(findMsgInBatch(t, cmd))
 	m = updated.(Model)
 
-	if _, confirm := runModalKey(t, m, tea.KeyMsg{Type: tea.KeyEnter}); confirm != nil {
+	if _, confirm := runModalKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}); confirm != nil {
 		t.Fatalf("enter on a blocked plan emitted %T", confirm)
 	}
 	if len(mgr.addReleaseTasksPlans) != 0 {

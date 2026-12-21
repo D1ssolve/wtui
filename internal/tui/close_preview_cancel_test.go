@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/task"
 	"github.com/D1ssolve/wtui/internal/tui/modal"
 	"github.com/D1ssolve/wtui/internal/tui/panels"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 type blockedClosePreviewManager struct {
@@ -48,7 +48,7 @@ func TestClosePreviewEscapeCancelsPendingRead(t *testing.T) {
 		t.Fatal("close preview did not start")
 	}
 
-	esc := tea.KeyMsg{Type: tea.KeyEsc}
+	esc := tea.KeyPressMsg{Code: tea.KeyEsc}
 	model, _ = model.Update(esc)
 	if model.(Model).operationCancelHint() == "" {
 		t.Fatal("Esc did not offer to cancel the pending close preview")
@@ -88,7 +88,7 @@ func TestClosePreviewDiscardsQueuedSuccessAfterCancellation(t *testing.T) {
 		t.Fatalf("expected a successful plan already queued, got %+v", queued)
 	}
 
-	model, _ = model.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	model, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	model, _ = model.Update(sendKey("y"))
 	model, _ = model.Update(queued)
 	if got := model.(Model).modal; got != nil {

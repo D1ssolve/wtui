@@ -5,8 +5,8 @@ import (
 	"github.com/D1ssolve/wtui/internal/tui/theme"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 var _ Modal = (*SystemInfoModal)(nil)
@@ -49,7 +49,7 @@ func (m *SystemInfoModal) Title() string { return "System Status" }
 func (m *SystemInfoModal) SetTerminalSize(_, _ int) {}
 
 func (m *SystemInfoModal) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	if keyMsg, ok := msg.(tea.KeyMsg); ok {
+	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
 		switch keyMsg.String() {
 		case "esc", ".":
 			return m, func() tea.Msg { return CloseModalMsg{} }

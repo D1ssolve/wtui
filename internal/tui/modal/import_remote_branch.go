@@ -5,9 +5,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/D1ssolve/wtui/internal/gitflow"
 )
@@ -23,7 +23,7 @@ func NewImportRemoteBranchDialog(flow *gitflow.ResolvedGitFlow, defaultPrefix st
 	input := textinput.New()
 	input.Prompt = ""
 	input.Placeholder = "feature/TASK-123"
-	input.Width = 40
+	input.SetWidth(40)
 	input.Focus()
 	return &ImportRemoteBranchDialog{flow: flow, defaultPrefix: defaultPrefix, input: input}
 }
@@ -33,7 +33,7 @@ func (d *ImportRemoteBranchDialog) Title() string { return "Import Remote Branch
 func (d *ImportRemoteBranchDialog) SetTerminalSize(_, _ int) {}
 
 func (d *ImportRemoteBranchDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
-	if key, ok := msg.(tea.KeyMsg); ok {
+	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.String() {
 		case "esc":
 			return d, func() tea.Msg { return CloseModalMsg{} }

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/task"
@@ -654,14 +654,14 @@ const (
 func sendSpecialKey(keyType string) tea.Msg {
 	switch keyType {
 	case KeyEnter:
-		return tea.KeyMsg{Type: tea.KeyEnter}
+		return tea.KeyPressMsg{Code: tea.KeyEnter}
 	case KeyEsc:
-		return tea.KeyMsg{Type: tea.KeyEsc}
+		return tea.KeyPressMsg{Code: tea.KeyEsc}
 	default:
-		return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{}}
+		return tea.KeyPressMsg{}
 	}
 }
 
-func sendKey(key string) tea.Msg {
-	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)}
+func sendKey(key string) tea.KeyPressMsg {
+	return keyMsgFor(key)
 }

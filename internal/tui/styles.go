@@ -1,10 +1,10 @@
 package tui
 
-import "github.com/charmbracelet/lipgloss"
+import "charm.land/lipgloss/v2"
 
 import "github.com/D1ssolve/wtui/internal/tui/theme"
 
-const colorDimText = theme.TextMuted
+var colorDimText = theme.TextMuted
 
 type Styles struct {
 	Footer lipgloss.Style

@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/D1ssolve/wtui/internal/ai"
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/task"
 	"github.com/D1ssolve/wtui/internal/tui/modal"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 type metadataTransportManager struct {
@@ -55,14 +55,14 @@ func generatedMetadataModel(t *testing.T, kind string, manager task.Manager) Mod
 		}
 		return ai.Draft{Title: "Generated title", Description: "Generated body", Services: []ai.ServiceDraft{{Name: "api", Version: "2.0.0", TagDescription: "Generated tag"}}}, nil
 	})
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlG})
+	updated, cmd := m.Update(tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
 	m = updated.(Model)
 	if cmd == nil {
 		t.Fatal("generation command missing")
 	}
 	updated, _ = m.Update(cmd())
 	m = updated.(Model)
-	for _, key := range []tea.KeyMsg{{Type: tea.KeyCtrlE}, {Type: tea.KeyTab}, {Type: tea.KeyCtrlU}, {Type: tea.KeyRunes, Runes: []rune("Accepted\nbody")}, {Type: tea.KeyCtrlS}} {
+	for _, key := range []tea.Msg{tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl}, tea.KeyPressMsg{Code: tea.KeyTab}, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}, tea.PasteMsg{Content: "Accepted\nbody"}, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}} {
 		updated, _ = m.Update(key)
 		m = updated.(Model)
 	}
@@ -72,7 +72,7 @@ func generatedMetadataModel(t *testing.T, kind string, manager task.Manager) Mod
 func TestMetadata_MRDescriptionSurvivesExceptionalConfirmation(t *testing.T) {
 	manager := &metadataTransportManager{mockManager: &mockManager{}}
 	m := generatedMetadataModel(t, "mr", manager)
-	_, submitCmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, submitCmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	updated, cmd := m.Update(submitCmd())
 	m = updated.(Model)
 	result := cmd().(tea.BatchMsg)[0]()
@@ -81,7 +81,7 @@ func TestMetadata_MRDescriptionSurvivesExceptionalConfirmation(t *testing.T) {
 	}
 	updated, _ = m.Update(result)
 	m = updated.(Model)
-	_, confirmCmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, confirmCmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	confirm := confirmCmd().(modal.ForgeConfirmCreateMRMsg)
 	if confirm.Description != "Accepted\nbody" {
 		t.Fatalf("confirmation = %#v", confirm)
@@ -96,10 +96,10 @@ func TestMetadata_MRDescriptionSurvivesExceptionalConfirmation(t *testing.T) {
 func TestMetadata_ReleaseDescriptionIsBoundToExactConfirmation(t *testing.T) {
 	manager := &metadataTransportManager{mockManager: &mockManager{releasePreview: task.ReleasePreview{Rows: []task.ReleasePreviewRow{{ServiceName: "api", Version: "2.0.0"}}}}, releaseAccepted: make(chan task.CreateReleaseParams, 1)}
 	m := generatedMetadataModel(t, "release", manager)
-	_, submitCmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, submitCmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	updated, _ := m.Update(submitCmd())
 	m = updated.(Model)
-	_, confirmCmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, confirmCmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	accepted := confirmCmd().(modal.ConfirmReleaseExecuteMsg)
 	changed := accepted
 	changed.Description += " stale"
@@ -127,7 +127,7 @@ func TestMetadata_CloseDraftSurvivesEditableSubmit(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			manager := &metadataTransportManager{mockManager: &mockManager{}, closeAccepted: make(chan task.CloseTaskParams, 1)}
 			m := generatedMetadataModel(t, kind, manager)
-			_, submitCmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+			_, submitCmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 			_, cmd := m.Update(submitCmd())
 			if cmd == nil {
 				t.Fatal("close did not start")
@@ -153,7 +153,7 @@ func TestMetadata_ReleasePlanningRetainsAcceptedDescription(t *testing.T) {
 		planTaskMergeResult: taskMergeReadyPlan(),
 	}}
 	m := generatedMetadataModel(t, "release", manager)
-	_, submitCmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, submitCmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	updated, planCmd := m.Update(submitCmd())
 	m = updated.(Model)
 	ready := findMsgInBatch(t, planCmd)
@@ -162,7 +162,7 @@ func TestMetadata_ReleasePlanningRetainsAcceptedDescription(t *testing.T) {
 	}
 	updated, _ = m.Update(ready)
 	m = updated.(Model)
-	_, confirmCmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, confirmCmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if got := confirmCmd().(modal.ConfirmReleaseExecuteMsg); got.Description != "Accepted\nbody" {
 		t.Fatalf("planned confirmation = %#v", got)
 	}
