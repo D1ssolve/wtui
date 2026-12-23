@@ -23,7 +23,7 @@ echo "$PWD|$*" >> "$WTUI_TEST_REX_RECORD"
 case "$1" in
   ls) printf '{"sessions":%s}' "$WTUI_TEST_REX_SESSIONS" ;;
   new) printf '{"session_id":"session:created"}' ;;
-  do) echo "Rex.app is not accepting actions" >&2; exit "$WTUI_TEST_REX_SELECT_EXIT" ;;
+  do) echo "${WTUI_TEST_REX_SELECT_STDERR:-Rex.app is not accepting actions}" >&2; exit "$WTUI_TEST_REX_SELECT_EXIT" ;;
 esac
 `
 	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(script), 0700); err != nil {
@@ -79,11 +79,27 @@ func TestRexTaskCmd_CreatesMissingSessionInTaskDirectory(t *testing.T) {
 
 func TestRexTaskCmd_ReportsRexFailureWithStderr(t *testing.T) {
 	fakeRex(t, `[]`, "3")
+	t.Setenv("WTUI_TEST_REX_SELECT_STDERR", "boom")
 
 	done := rexTaskCmd("IN-1", t.TempDir(), 7)().(CommandDoneMsg)
 
 	var execErr *execerr.ExecError
-	if !errors.As(done.Err, &execErr) || execErr.ExitCode != 3 || !strings.Contains(execErr.Stderr, "not accepting actions") {
+	if !errors.As(done.Err, &execErr) || execErr.ExitCode != 3 || !strings.Contains(execErr.Stderr, "boom") || done.TaskID != "IN-1" {
 		t.Fatalf("error = %v, want rex exit 3 with stderr", done.Err)
+	}
+}
+
+func TestRexTaskCmd_RemoteControlOff_ReportsHint(t *testing.T) {
+	fakeRex(t, `[]`, "3")
+
+	msg := rexTaskCmd("IN-1", t.TempDir(), 7)()
+	line, ok := msg.(OutputLineMsg)
+	if !ok || line.Line == "" || line.Next == nil {
+		t.Fatalf("message = %#v, want non-empty hint and completion command", msg)
+	}
+	msg = line.Next()
+	done, ok := msg.(CommandDoneMsg)
+	if !ok || done.Err != nil || done.Generation != 7 || done.TaskID != "IN-1" {
+		t.Fatalf("completion = %#v, want successful task completion", msg)
 	}
 }

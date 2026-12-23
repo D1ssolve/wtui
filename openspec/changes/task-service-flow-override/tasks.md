@@ -64,9 +64,9 @@
 
 ## 8. tui: Rex Remote Control off is a hint, not a failure
 
-- [ ] 8.1 Return `errRexRemoteControlOff` from `openRexSession` when `session.select` stderr contains `not accepting actions`; verify with the Rex tests
-- [ ] 8.2 In `rexTaskCmd`, print the Remote Control hint and chain a nil-error `CommandDoneMsg` with the same generation and `TaskID`; verify `TestRexTaskCmd_RemoteControlOff_ReportsHint`
-- [ ] 8.3 Make the fake's `do` stderr configurable and move the existing failure test to stderr `boom`; verify `go test ./internal/tui/ -run Rex` passes
+- [x] 8.1 Return `errRexRemoteControlOff` from `openRexSession` when `session.select` stderr contains `not accepting actions`; verify with the Rex tests
+- [x] 8.2 In `rexTaskCmd`, print the Remote Control hint and chain a nil-error `CommandDoneMsg` with the same generation and `TaskID`; verify `TestRexTaskCmd_RemoteControlOff_ReportsHint`
+- [x] 8.3 Make the fake's `do` stderr configurable and move the existing failure test to stderr `boom`; verify `go test ./internal/tui/ -run Rex` passes
 
 ## 9. docs: per-task service overrides, follow-up review, `w`
 

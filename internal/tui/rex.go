@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os/exec"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -13,11 +14,22 @@ import (
 	"github.com/D1ssolve/wtui/internal/execerr"
 )
 
+var errRexRemoteControlOff = errors.New("Rex Remote Control is off")
+
 func rexTaskCmd(taskID, dir string, generation uint64) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		return execProcessDoneMsg("Open Rex session for "+taskID, openRexSession(ctx, taskID, dir), generation)
+		err := openRexSession(ctx, taskID, dir)
+		if errors.Is(err, errRexRemoteControlOff) {
+			return OutputLineMsg{
+				Line: "Rex session " + taskID + " is ready; turn on Remote Control in Rex.app (Settings > General) to switch to it automatically",
+				Next: func() tea.Msg {
+					return CommandDoneMsg{Generation: generation, Op: "Open Rex session for " + taskID, TaskID: taskID}
+				},
+			}
+		}
+		return CommandDoneMsg{Generation: generation, Err: err, Op: "Open Rex session for " + taskID, TaskID: taskID}
 	}
 }
 
@@ -48,7 +60,12 @@ func openRexSession(ctx context.Context, label, dir string) error {
 		id = created.ID
 	}
 	// Needs Remote Control enabled in the Rex app; the session exists either way.
-	return runRex(ctx, nil, "do", "session.select", "session_id="+id)
+	err := runRex(ctx, nil, "do", "session.select", "session_id="+id)
+	var execErr *execerr.ExecError
+	if errors.As(err, &execErr) && strings.Contains(execErr.Stderr, "not accepting actions") {
+		return errRexRemoteControlOff
+	}
+	return err
 }
 
 func runRex(ctx context.Context, out any, args ...string) error {
