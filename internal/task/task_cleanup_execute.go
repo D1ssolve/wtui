@@ -54,6 +54,10 @@ func (m *manager) ExecuteTaskCleanup(ctx context.Context, plan TaskCleanupPlan, 
 		return result, err
 	}
 	defer unlock()
+	m, err = m.forTask(ctx, plan.preview.TaskID)
+	if err != nil {
+		return result, err
+	}
 	if err := m.checkTaskCleanupDestinations(ctx, plan); err != nil {
 		return result, err
 	}

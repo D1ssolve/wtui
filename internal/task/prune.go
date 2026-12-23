@@ -95,6 +95,10 @@ func (m *manager) ScanPrunableTasks(ctx context.Context) ([]domain.PruneCandidat
 
 func (m *manager) scanTaskPrunable(ctx context.Context, taskID string) (domain.PruneCandidate, error) {
 	taskDir := filepath.Join(m.cfg.TasksRoot, taskID)
+	m, err := m.forTask(ctx, taskID)
+	if err != nil {
+		return domain.PruneCandidate{}, err
+	}
 	services, err := m.ListServices(ctx, taskID)
 	if err != nil {
 		return domain.PruneCandidate{}, fmt.Errorf("scan prunable task %s: %w", taskID, err)

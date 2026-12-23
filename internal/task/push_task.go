@@ -12,7 +12,8 @@ func (m *manager) PushTask(ctx context.Context, taskID string, lineCh chan<- str
 	lineCh, closeLineCh := nilSafeLineCh(lineCh)
 	defer closeLineCh()
 
-	if err := validateTaskID(taskID); err != nil {
+	m, err := m.forTask(ctx, taskID)
+	if err != nil {
 		return err
 	}
 

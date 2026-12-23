@@ -11,7 +11,8 @@ func (m *manager) PushService(ctx context.Context, taskID, serviceName string, l
 	lineCh, closeLineCh := nilSafeLineCh(lineCh)
 	defer closeLineCh()
 
-	if err := validateTaskID(taskID); err != nil {
+	m, err := m.forTask(ctx, taskID)
+	if err != nil {
 		return err
 	}
 

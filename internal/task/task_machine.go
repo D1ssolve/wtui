@@ -163,6 +163,10 @@ func (m *manager) AdvanceTask(ctx context.Context, taskID, event string, statusC
 		return err
 	}
 	defer unlock()
+	m, err = m.forTask(ctx, taskID)
+	if err != nil {
+		return err
+	}
 	tf, err := m.loadTaskFlow(ctx, taskID)
 	if err != nil {
 		return err

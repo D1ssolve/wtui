@@ -122,6 +122,10 @@ func (m *manager) ObserveReleaseWait(ctx context.Context, id, state string) (Wai
 
 func (m *manager) ObserveTaskWait(ctx context.Context, selected domain.Task, state string) (WaitObservation, error) {
 	ctx = git.WithoutLazyFetch(ctx)
+	m, err := m.forTask(ctx, selected.ID)
+	if err != nil {
+		return WaitObservation{}, err
+	}
 	if state == "" || len(selected.Services) == 0 || ObservableTaskWait(m.flow, selected.Phase, state) != state {
 		return WaitObservation{}, errWaitStateChanged
 	}

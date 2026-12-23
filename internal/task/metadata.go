@@ -26,6 +26,7 @@ type MetadataGenerator interface {
 }
 
 type metadataTaskSource interface {
+	TaskFlow(context.Context, string) (*gitflow.ResolvedGitFlow, error)
 	ListServices(context.Context, string) ([]domain.Service, error)
 }
 
@@ -124,6 +125,10 @@ func (g *metadataGenerator) collect(ctx context.Context, params MetadataRequest)
 			continue
 		}
 		request.TaskIDs = append(request.TaskIDs, taskID)
+		flow, err := g.tasks.TaskFlow(ctx, taskID)
+		if err != nil {
+			return ai.Request{}, err
+		}
 		services, err := g.tasks.ListServices(ctx, taskID)
 		if err != nil {
 			return ai.Request{}, fmt.Errorf("read task %s for AI: %w", taskID, err)
@@ -153,7 +158,7 @@ func (g *metadataGenerator) collect(ctx context.Context, params MetadataRequest)
 				if latest != nil {
 					current = latest.String()
 				}
-				target := g.targetBranch(params.Purpose, service)
+				target := g.targetBranch(params.Purpose, service, flow)
 				if params.Purpose == ai.PurposeTag && latestTag != "" {
 					target = "refs/tags/" + latestTag
 				}
@@ -186,11 +191,11 @@ func (g *metadataGenerator) collect(ctx context.Context, params MetadataRequest)
 	return request, nil
 }
 
-func (g *metadataGenerator) targetBranch(purpose ai.Purpose, service domain.Service) string {
+func (g *metadataGenerator) targetBranch(purpose ai.Purpose, service domain.Service, flow *gitflow.ResolvedGitFlow) string {
 	if purpose == ai.PurposeRelease || purpose == ai.PurposeTag {
 		return g.flow.ProductionBranch
 	}
-	rule := g.flow.RuleFor(service.Name, gitflow.DetectBranchType(service.Branch, g.flow))
+	rule := flow.RuleFor(service.Name, gitflow.DetectBranchType(service.Branch, flow))
 	if len(rule.ReviewTargets) > 0 {
 		return rule.ReviewTargets[0]
 	}

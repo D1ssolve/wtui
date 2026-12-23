@@ -193,6 +193,10 @@ func (p TaskCleanupPlan) fingerprintAuthentic() bool {
 // the exact task/service/branch identity. Remote branches are deleted only when the
 // request explicitly selects remote task branch deletion.
 func (m *manager) PlanTaskCleanup(ctx context.Context, request TaskCleanupRequest) (TaskCleanupPlan, error) {
+	m, err := m.forTask(ctx, request.TaskID)
+	if err != nil {
+		return TaskCleanupPlan{}, err
+	}
 	plan, err := m.planTaskCleanup(ctx, request, nil)
 	if err == nil && !plan.Blocked() {
 		root := m.taskDir(request.TaskID)

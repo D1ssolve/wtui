@@ -16,6 +16,48 @@ var (
 	ErrServiceFlowOverrideMRConflict = errors.New("conflicting MR")
 )
 
+// forTask runs after the task lock (when held). Never publish the copy back
+// to the shared manager: the next operation must read its own snapshot.
+func (m *manager) forTask(ctx context.Context, taskID string) (*manager, error) {
+	wrap := func(err error) error {
+		return fmt.Errorf("read task %s flow overrides: %w", taskID, err)
+	}
+	overrides, err := m.ServiceFlowOverrides(ctx, taskID)
+	if err != nil {
+		return nil, wrap(err)
+	}
+	if len(overrides) == 0 {
+		return m, nil
+	}
+	if m.flow == nil {
+		return nil, wrap(errors.New("git flow is not configured"))
+	}
+	services, err := m.ListServices(ctx, taskID)
+	if err != nil {
+		return nil, wrap(err)
+	}
+	types := make(map[string]gitflow.BranchType, len(services))
+	for _, svc := range services {
+		types[svc.Name] = gitflow.DetectBranchType(svc.Branch, m.flow)
+	}
+	flow, err := m.flow.WithTaskOverrides(overrides, types)
+	if err != nil {
+		return nil, wrap(err)
+	}
+	c := *m
+	c.flow = flow
+	c.taskOverrides = overrides
+	return &c, nil
+}
+
+func (m *manager) TaskFlow(ctx context.Context, taskID string) (*gitflow.ResolvedGitFlow, error) {
+	m, err := m.forTask(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	return m.flow, nil
+}
+
 func (m *manager) ServiceFlowOverrides(_ context.Context, taskID string) (map[string]gitflow.TaskServiceOverride, error) {
 	if err := validateTaskID(taskID); err != nil {
 		return nil, err

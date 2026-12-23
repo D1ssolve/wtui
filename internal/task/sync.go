@@ -32,11 +32,22 @@ func (s SyncStrategy) String() string {
 	}
 }
 
+func (m *manager) syncBranch(ctx context.Context, service string, lineCh chan<- string) string {
+	if m.flow != nil {
+		if o, ok := m.flow.TaskOverride(service); ok {
+			sendLine(ctx, lineCh, fmt.Sprintf("[%s] sync from %s (task override)", service, o.Into))
+			return o.Into
+		}
+	}
+	return m.integrationBranch()
+}
+
 func (m *manager) SyncTask(ctx context.Context, taskID string, strategy SyncStrategy, lineCh chan<- string) error {
 	lineCh, closeLineCh := nilSafeLineCh(lineCh)
 	defer closeLineCh()
 
-	if err := validateTaskID(taskID); err != nil {
+	m, err := m.forTask(ctx, taskID)
+	if err != nil {
 		return err
 	}
 
@@ -72,8 +83,6 @@ func (m *manager) SyncTask(ctx context.Context, taskID string, strategy SyncStra
 	if len(services) == 0 {
 		return nil
 	}
-
-	upstream := m.cfg.ServiceRemote().Tracking(m.integrationBranch())
 
 	var (
 		wg       sync.WaitGroup
@@ -122,6 +131,8 @@ func (m *manager) SyncTask(ctx context.Context, taskID string, strategy SyncStra
 				return
 			}
 
+			branch := m.syncBranch(ctx, svc.Name, lineCh)
+			upstream := m.cfg.ServiceRemote().Tracking(branch)
 			// Re-check behind count after fetch
 			_, behind, abErr := m.git.RevListAheadBehind(ctx, svc.WorktreePath, upstream)
 			if abErr != nil {
@@ -134,7 +145,7 @@ func (m *manager) SyncTask(ctx context.Context, taskID string, strategy SyncStra
 
 			switch strategy {
 			case SyncStrategyMerge:
-				if !sendLine(ctx, lineCh, fmt.Sprintf("[%s] merging %s...", svc.Name, m.cfg.ServiceRemote().Label(m.integrationBranch()))) {
+				if !sendLine(ctx, lineCh, fmt.Sprintf("[%s] merging %s...", svc.Name, m.cfg.ServiceRemote().Label(branch))) {
 					setFirstErr(ctx.Err())
 					return
 				}
@@ -144,7 +155,7 @@ func (m *manager) SyncTask(ctx context.Context, taskID string, strategy SyncStra
 					return
 				}
 			case SyncStrategyRebase:
-				if !sendLine(ctx, lineCh, fmt.Sprintf("[%s] rebasing onto %s...", svc.Name, m.cfg.ServiceRemote().Label(m.integrationBranch()))) {
+				if !sendLine(ctx, lineCh, fmt.Sprintf("[%s] rebasing onto %s...", svc.Name, m.cfg.ServiceRemote().Label(branch))) {
 					setFirstErr(ctx.Err())
 					return
 				}

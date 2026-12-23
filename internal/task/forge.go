@@ -26,6 +26,10 @@ type ServiceMRCreateResult struct {
 }
 
 func (m *manager) ForgeCreateMissingMRs(ctx context.Context, taskID, title string, force bool, descriptions ...string) (TaskMRCreateResult, error) {
+	m, err := m.forTask(ctx, taskID)
+	if err != nil {
+		return TaskMRCreateResult{}, err
+	}
 	services, err := m.ListServices(ctx, taskID)
 	if err != nil {
 		return TaskMRCreateResult{}, err
