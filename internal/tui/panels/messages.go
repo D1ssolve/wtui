@@ -130,6 +130,8 @@ type OpenReleaseRiderMsg struct {
 }
 
 type ReleaseVersionsLoadedMsg struct {
+	// TaskIDs is the selection the load was requested for; a dialog that has left it drops the load.
+	TaskIDs  []string
 	Versions map[string]string // serviceName → proposed version
 	Skipped  []task.ReleaseOverrideSkip
 }

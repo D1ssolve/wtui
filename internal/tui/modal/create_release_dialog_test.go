@@ -114,7 +114,7 @@ func TestCreateReleaseDialog_Search_HiddenSelectionRequestAndSubmit(t *testing.T
 	if !ok || !slices.Equal(req.TaskIDs, []string{"A", "B"}) {
 		t.Fatalf("request = %#v", req)
 	}
-	d.Update(panels.ReleaseVersionsLoadedMsg{Versions: map[string]string{"api": "1.2.3", "worker": "2.0.0"}})
+	d.Update(versionsLoaded(d, map[string]string{"api": "1.2.3", "worker": "2.0.0"}))
 	_, cmd = d.Update(sendSpecialKey(tea.KeyEnter))
 	hiddenSub, ok := execCmd(cmd).(SubmitCreateReleaseMsg)
 	if !ok || !slices.Equal(hiddenSub.TaskIDs, []string{"A", "B"}) {
@@ -131,7 +131,7 @@ func TestCreateReleaseDialog_Search_HiddenSelectionRequestAndSubmit(t *testing.T
 		t.Fatalf("clearing filter lost selections: %s", view)
 	}
 	d.Update(sendSpecialKey(tea.KeyEnter))
-	d.Update(panels.ReleaseVersionsLoadedMsg{Versions: map[string]string{"api": "1.2.3", "worker": "2.0.0"}})
+	d.Update(versionsLoaded(d, map[string]string{"api": "1.2.3", "worker": "2.0.0"}))
 	_, cmd = d.Update(sendSpecialKey(tea.KeyEnter))
 	sub, ok := execCmd(cmd).(SubmitCreateReleaseMsg)
 	if !ok || !slices.Equal(sub.TaskIDs, []string{"A", "B"}) || sub.Versions["api"] != "1.2.3" || sub.Versions["worker"] != "2.0.0" {
@@ -569,10 +569,10 @@ func TestCreateReleaseDialog_ReleaseVersionsLoaded_PrefillsInputs(t *testing.T) 
 	_, _ = d.Update(sendKey(" "))
 	_, _ = d.Update(sendSpecialKey(tea.KeyEnter))
 
-	_, _ = d.Update(panels.ReleaseVersionsLoadedMsg{Versions: map[string]string{
+	_, _ = d.Update(versionsLoaded(d, map[string]string{
 		"api":    "1.2.3",
 		"worker": "2.0.0",
-	}})
+	}))
 
 	if d.loadingVersions {
 		t.Fatal("expected loading false after versions loaded")
@@ -593,10 +593,10 @@ func TestCreateReleaseDialog_Submit_EmitsSubmitCreateReleaseMsg(t *testing.T) {
 	_, _ = d.Update(sendKey(" "))
 	_, _ = d.Update(sendSpecialKey(tea.KeyEnter))
 
-	_, _ = d.Update(panels.ReleaseVersionsLoadedMsg{Versions: map[string]string{
+	_, _ = d.Update(versionsLoaded(d, map[string]string{
 		"api":    "1.2.3",
 		"worker": "2.1.0",
-	}})
+	}))
 
 	_, cmd := d.Update(sendSpecialKey(tea.KeyEnter))
 	if cmd == nil {
@@ -624,7 +624,7 @@ func TestCreateReleaseDialog_Submit_EmitsOptionalTagDescription(t *testing.T) {
 
 	_, _ = d.Update(sendKey(" "))
 	_, _ = d.Update(sendSpecialKey(tea.KeyEnter))
-	_, _ = d.Update(panels.ReleaseVersionsLoadedMsg{Versions: map[string]string{"api": "1.2.3"}})
+	_, _ = d.Update(versionsLoaded(d, map[string]string{"api": "1.2.3"}))
 	_, _ = d.Update(sendSpecialKey(tea.KeyTab))
 	_, _ = d.Update(sendSpecialKey(tea.KeyTab))
 	_, _ = d.Update(sendSpecialKey(tea.KeyEnter))
@@ -653,7 +653,7 @@ func TestCreateReleaseDialog_Submit_EmitsOptionalTitle(t *testing.T) {
 	}, 100, 30)
 	_, _ = d.Update(sendKey(" "))
 	_, _ = d.Update(sendSpecialKey(tea.KeyEnter))
-	_, _ = d.Update(panels.ReleaseVersionsLoadedMsg{Versions: map[string]string{"api": "1.2.3"}})
+	_, _ = d.Update(versionsLoaded(d, map[string]string{"api": "1.2.3"}))
 	_, _ = d.Update(tea.PasteMsg{Content: "August release"})
 	_, _ = d.Update(sendSpecialKey(tea.KeyTab))
 
@@ -673,7 +673,7 @@ func TestCreateReleaseDialog_TagDescriptionEditor_SavesMultilineAndCancelsEdits(
 	}, 100, 30)
 	_, _ = d.Update(sendKey(" "))
 	_, _ = d.Update(sendSpecialKey(tea.KeyEnter))
-	_, _ = d.Update(panels.ReleaseVersionsLoadedMsg{Versions: map[string]string{"api": "1.2.3"}})
+	_, _ = d.Update(versionsLoaded(d, map[string]string{"api": "1.2.3"}))
 	_, _ = d.Update(sendSpecialKey(tea.KeyTab))
 	_, _ = d.Update(sendSpecialKey(tea.KeyTab))
 	_, _ = d.Update(sendSpecialKey(tea.KeyEnter))
@@ -703,6 +703,68 @@ func TestCreateReleaseDialog_TagDescriptionEditor_SavesMultilineAndCancelsEdits(
 	}
 }
 
+// versionsLoaded answers the dialog's current selection, as loadReleaseVersionsCmd does.
+func versionsLoaded(d *CreateReleaseDialog, versions map[string]string, skipped ...task.ReleaseOverrideSkip) panels.ReleaseVersionsLoadedMsg {
+	return panels.ReleaseVersionsLoadedMsg{TaskIDs: d.selectedTaskIDs(), Versions: versions, Skipped: skipped}
+}
+
+func TestCreateReleaseDialog_VersionsLoadForAnotherSelectionIsDropped(t *testing.T) {
+	billing := task.ReleaseOverrideSkip{TaskID: "ITPR-900", Service: "billing", Into: "hotfix/b"}
+	tasks := []domain.Task{
+		{ID: "ITPR-804", Phase: "feature", Services: []domain.Service{{Name: "api"}}},
+		{ID: "ITPR-900", Phase: "feature", Services: []domain.Service{{Name: "billing"}, {Name: "web"}}},
+	}
+	type load = panels.ReleaseVersionsLoadedMsg
+	narrow := load{TaskIDs: []string{"ITPR-804"}, Versions: map[string]string{"api": "1.0.0"}}
+	wide := load{TaskIDs: []string{"ITPR-804", "ITPR-900"}, Versions: map[string]string{"api": "1.1.0", "web": "2.0.0"}, Skipped: []task.ReleaseOverrideSkip{billing}}
+	for _, tc := range []struct {
+		name          string
+		first, second []string
+		early, late   []load
+		taskIDs       []string
+		versions      map[string]string
+		skipped       []task.ReleaseOverrideSkip
+	}{
+		{name: "older load of the wider selection arrives last", first: []string{" ", "j", " "}, second: []string{" "}, late: []load{narrow, wide}, taskIDs: []string{"ITPR-804"}, versions: map[string]string{"api": "1.0.0"}},
+		{name: "older load of the narrower selection arrives last", first: []string{" "}, second: []string{"j", " "}, late: []load{wide, narrow}, taskIDs: []string{"ITPR-804", "ITPR-900"}, versions: map[string]string{"api": "1.1.0", "web": "2.0.0"}, skipped: []task.ReleaseOverrideSkip{billing}},
+		{name: "submit before the load of the narrowed selection arrives", first: []string{" ", "j", " "}, early: []load{wide}, second: []string{" "}, taskIDs: []string{"ITPR-804"}, versions: map[string]string{"api": "1.1.0"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := NewCreateReleaseDialog(tasks, 200, 40)
+			press := func(keys []string) {
+				for _, key := range keys {
+					d.Update(sendKey(key))
+				}
+			}
+			deliver := func(loads []load) {
+				for _, loaded := range loads {
+					d.Update(loaded)
+				}
+			}
+			press(tc.first)
+			d.Update(sendSpecialKey(tea.KeyEnter))
+			deliver(tc.early)
+			d.Update(sendSpecialKey(tea.KeyEsc))
+			press(tc.second)
+			d.Update(sendSpecialKey(tea.KeyEnter))
+			deliver(tc.late)
+
+			proposed := make(map[string]string, len(d.inputRows))
+			for _, row := range d.inputRows {
+				proposed[row.serviceName] = row.proposed
+			}
+			if !maps.Equal(proposed, tc.versions) {
+				t.Fatalf("proposed versions = %v, want %v from the load of the current selection", proposed, tc.versions)
+			}
+			_, cmd := d.Update(sendSpecialKey(tea.KeyEnter))
+			sub, ok := execCmd(cmd).(SubmitCreateReleaseMsg)
+			if !ok || !slices.Equal(sub.TaskIDs, tc.taskIDs) || !maps.Equal(sub.Versions, tc.versions) || !slices.Equal(sub.Skipped, tc.skipped) {
+				t.Fatalf("submit = %#v err=%q, want tasks %v versions %v skipped %v", sub, d.err, tc.taskIDs, tc.versions, tc.skipped)
+			}
+		})
+	}
+}
+
 func TestCreateReleaseDialog_TaskOverrideSkippedServiceGetsNoVersionInput(t *testing.T) {
 	skip := task.ReleaseOverrideSkip{TaskID: "ITPR-804", Service: "api", Into: "hotfix/x", ThenInto: "release/3.5.0"}
 	for _, tc := range []struct {
@@ -724,7 +786,7 @@ func TestCreateReleaseDialog_TaskOverrideSkippedServiceGetsNoVersionInput(t *tes
 				d.Update(sendKey("j"))
 			}
 			d.Update(sendSpecialKey(tea.KeyEnter))
-			d.Update(panels.ReleaseVersionsLoadedMsg{Versions: map[string]string{"api": "2.0.0", "web": "1.0.0"}, Skipped: []task.ReleaseOverrideSkip{skip}})
+			d.Update(versionsLoaded(d, map[string]string{"api": "2.0.0", "web": "1.0.0"}, skip))
 			var inputs []string
 			for _, row := range d.inputRows {
 				inputs = append(inputs, row.serviceName)

@@ -252,32 +252,118 @@ func TestReleaseCleanupRemoteConfirmView_ListsExactRemoteGroups(t *testing.T) {
 	}
 }
 
-func TestReleaseCleanup_TaskOverrideRowsRenderInEveryReviewStage(t *testing.T) {
-	selection := task.ReleaseCleanupSelection{RemoveTasks: true, DeleteLocalTaskBranches: true, DeleteRemoteTaskBranches: true}
-	preview := cleanupPreview(selection)
-	preview.Overrides = []task.ReleaseCleanupOverride{
+func cleanupOverrideRows() []task.ReleaseCleanupOverride {
+	return []task.ReleaseCleanupOverride{
 		{TaskID: "ITPR-804", Service: "billing", Into: "hotfix/x", ThenInto: "release/3.5.0", Pending: true},
 		{TaskID: "ITPR-805", Service: "ledger", Into: "hotfix/y", Pending: true, Blocker: "primary MR is missing"},
 		{TaskID: "ITPR-900", Service: "audit", Into: "hotfix/z"},
 	}
-	names := []string{"ITPR-804", "billing", "release/3.5.0", "ITPR-805", "ledger", "primary MR is missing", "ITPR-900", "audit", "hotfix/z"}
+}
+
+func TestReleaseCleanup_TaskOverridesListedOnChecklistAndCountedOnConfirms(t *testing.T) {
+	selection := task.ReleaseCleanupSelection{RemoveTasks: true, DeleteLocalTaskBranches: true, DeleteRemoteTaskBranches: true}
+	preview := cleanupPreview(selection)
+	preview.Overrides = cleanupOverrideRows()
+	rows := []string{"ITPR-804", "billing", "release/3.5.0", "ITPR-805", "ledger", "primary MR is missing", "ITPR-900", "audit", "hotfix/z"}
+	count := stripAnsi(cleanupOverrideSummary(preview.Overrides))
 	for _, tc := range []struct {
-		name  string
-		build func(task.ReleaseCleanupPreview) Modal
+		name      string
+		listsRows bool
+		build     func(task.ReleaseCleanupPreview) Modal
 	}{
-		{"checklist", func(p task.ReleaseCleanupPreview) Modal { return NewReleaseCleanupChecklistModal(p) }},
-		{"confirm", func(p task.ReleaseCleanupPreview) Modal { return NewReleaseCleanupConfirmModal(p, 7) }},
-		{"remote confirm", func(p task.ReleaseCleanupPreview) Modal { return NewReleaseCleanupRemoteConfirmModal(p, 7) }},
+		{"checklist", true, func(p task.ReleaseCleanupPreview) Modal { return NewReleaseCleanupChecklistModal(p) }},
+		{"confirm", false, func(p task.ReleaseCleanupPreview) Modal { return NewReleaseCleanupConfirmModal(p, 7) }},
+		{"remote confirm", false, func(p task.ReleaseCleanupPreview) Modal { return NewReleaseCleanupRemoteConfirmModal(p, 7) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			view := stripAnsi(tc.build(preview).View())
 			without := stripAnsi(tc.build(cleanupPreview(selection)).View())
-			for _, name := range names {
-				if !strings.Contains(view, name) {
-					t.Fatalf("override rows lack %q:\n%s", name, view)
+			for _, name := range rows {
+				if got := strings.Contains(view, name); got != tc.listsRows {
+					t.Fatalf("row value %q shown = %v, want %v:\n%s", name, got, tc.listsRows, view)
 				}
 				if strings.Contains(without, name) {
 					t.Fatalf("view without overrides shows %q:\n%s", name, without)
+				}
+			}
+			if got := strings.Contains(view, count); got == tc.listsRows {
+				t.Fatalf("counted line shown = %v, want it exactly where the rows are not listed:\n%s", got, view)
+			}
+			if strings.Contains(without, count) {
+				t.Fatalf("view without overrides shows the counted line:\n%s", without)
+			}
+		})
+	}
+}
+
+func TestCleanupOverrideCounts_KeptAreThePendingRows(t *testing.T) {
+	rows := cleanupOverrideRows()
+	for _, tc := range []struct {
+		name        string
+		overrides   []task.ReleaseCleanupOverride
+		kept, total int
+	}{
+		{"no overrides", nil, 0, 0},
+		{"follow-up pending", rows[:1], 1, 1},
+		{"delivery not proven", rows[1:2], 1, 1},
+		{"delivered", rows[2:], 0, 1},
+		{"mixed", rows, 2, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kept, total := cleanupOverrideCounts(tc.overrides)
+			if kept != tc.kept || total != tc.total {
+				t.Fatalf("counts = %d of %d, want %d of %d", kept, total, tc.kept, tc.total)
+			}
+			if shown := cleanupOverrideSummary(tc.overrides) != ""; shown != (tc.total > 0) {
+				t.Fatalf("counted line shown = %v for %d overrides", shown, tc.total)
+			}
+		})
+	}
+}
+
+func TestReleaseCleanupConfirm_TaskOverridesKeepHintAndBorderInsideTerminal(t *testing.T) {
+	everyGroup := task.ReleaseCleanupSelection{
+		RemoveTasks: true, DeleteLocalTaskBranches: true, DeleteRemoteTaskBranches: true,
+		RemoveRelease: true, DeleteLocalReleaseBranches: true, DeleteRemoteReleaseBranches: true,
+	}
+	confirm := func(p task.ReleaseCleanupPreview) Modal { return NewReleaseCleanupConfirmModal(p, 7) }
+	remote := func(p task.ReleaseCleanupPreview) Modal { return NewReleaseCleanupRemoteConfirmModal(p, 7) }
+	for _, tc := range []struct {
+		name      string
+		selection task.ReleaseCleanupSelection
+		build     func(task.ReleaseCleanupPreview) Modal
+	}{
+		{"confirm with local groups", task.DefaultReleaseCleanupSelection(), confirm},
+		{"confirm with every group", everyGroup, confirm},
+		{"remote confirm with every group", everyGroup, remote},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			without := cleanupPreview(tc.selection)
+			without.Services = append(without.Services, task.ReleaseCleanupServicePreview{Name: "worker", RepoPath: "/repos/worker", TaskBranches: []string{"feature/TASK-2"}, ReleaseBranch: "release/2.0.0"})
+			with := without
+			with.Overrides = cleanupOverrideRows()
+			overlay := func(p task.ReleaseCleanupPreview, w, h int) []string {
+				m := tc.build(p)
+				m.SetTerminalSize(w, h)
+				return strings.Split(stripAnsi(OverlayView(m.View(), w, h)), "\n")
+			}
+			lastRow := func(lines []string, marker string) int {
+				for i := len(lines) - 1; i >= 0; i-- {
+					if strings.Contains(lines[i], marker) {
+						return i
+					}
+				}
+				return -1
+			}
+
+			lines := overlay(with, 80, 24)
+			enter, esc, border := lastRow(lines, "Enter"), lastRow(lines, "Esc"), lastRow(lines, "┗")
+			if len(lines) > 24 || enter < 0 || esc < enter || border <= esc {
+				t.Fatalf("80x24: %d lines, Enter key on row %d, Esc key on row %d, bottom border on row %d; want all inside 24 rows:\n%s", len(lines), enter+1, esc+1, border+1, strings.Join(lines, "\n"))
+			}
+			for _, size := range []struct{ w, h int }{{120, 40}, {80, 24}, {40, 16}, {40, 12}} {
+				if got, want := len(overlay(with, size.w, size.h)), len(overlay(without, size.w, size.h)); got != want {
+					t.Fatalf("%dx%d: %d lines with overrides, %d without; the counted line must not add a row", size.w, size.h, got, want)
 				}
 			}
 		})

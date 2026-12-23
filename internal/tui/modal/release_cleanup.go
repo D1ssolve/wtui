@@ -359,6 +359,32 @@ func renderCleanupOverrides(overrides []task.ReleaseCleanupOverride) string {
 	return b.String()
 }
 
+// cleanupOverrideCounts reports how many override rows keep their task, out of how many.
+func cleanupOverrideCounts(overrides []task.ReleaseCleanupOverride) (kept, total int) {
+	for _, override := range overrides {
+		if override.Pending {
+			kept++
+		}
+	}
+	return kept, len(overrides)
+}
+
+// cleanupOverrideSummary is the confirmations' one-line count of the task overrides; the rows
+// are on the checklist. It has no line break: it fills the line that is blank without overrides,
+// so a confirmation never grows and its key hint stays inside the terminal. Keep it within the
+// 34 cells a 40-column terminal leaves, or it wraps and adds a row.
+func cleanupOverrideSummary(overrides []task.ReleaseCleanupOverride) string {
+	kept, total := cleanupOverrideCounts(overrides)
+	if total == 0 {
+		return ""
+	}
+	style := lipgloss.NewStyle().Foreground(modalColorDim)
+	if kept > 0 {
+		style = lipgloss.NewStyle().Foreground(modalColorWarning)
+	}
+	return style.Render(fmt.Sprintf("Task overrides: %d of %d kept", kept, total))
+}
+
 func valueList(values []string) string {
 	if len(values) == 0 {
 		return "none"
@@ -486,7 +512,7 @@ func cleanupConfirmView(preview task.ReleaseCleanupPreview, warning, footer stri
 	b.WriteString(warningStyle.Render(warning))
 	b.WriteString("\n\n")
 	b.WriteString(renderCleanupSelection(preview.Selection, normalStyle))
-	b.WriteString(renderCleanupOverrides(preview.Overrides))
+	b.WriteString(cleanupOverrideSummary(preview.Overrides))
 	if cleanupHasRemoteSelection(preview.Selection) {
 		b.WriteString("\n")
 		b.WriteString(normalStyle.Bold(true).Render("Remote branches on " + preview.Remote.String()))
