@@ -132,6 +132,9 @@ func sortReleaseTaskMergeRows(rows []ReleaseTaskMergeRow, steps []releaseTaskMer
 }
 
 func (m *manager) planReleaseTaskMergeRow(ctx context.Context, svc domain.ReleaseService, fb domain.ReleaseFeatureBranch, targetSHA string) (ReleaseTaskMergeRow, releaseTaskMergeStep, error) {
+	if err := m.checkMemberNotOverridden(ctx, fb.TaskID, svc.Name); err != nil {
+		return ReleaseTaskMergeRow{}, releaseTaskMergeStep{}, err
+	}
 	if err := m.checkReleaseTaskRule(ctx, fb.TaskID, svc.Name, fb.Branch, svc.IntegrationBranch); err != nil {
 		return ReleaseTaskMergeRow{}, releaseTaskMergeStep{}, err
 	}

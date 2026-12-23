@@ -8,12 +8,15 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/D1ssolve/wtui/internal/domain"
 )
 
 // ReleaseTaskAddPlan is the reviewed plan for adding tasks to a prepared release: every
 // release branch tip and task branch head is pinned, and conflicts are found before anything moves.
+var ErrReleaseTasksAllOverridden = errors.New("release: every task service is delivered by a task override")
+
 type ReleaseTaskAddPlan struct {
 	ReleaseID string
 	TaskIDs   []string
@@ -178,6 +181,13 @@ func (m *manager) planReleaseTaskAdd(ctx context.Context, request ReleaseTaskAdd
 		if ps := byService[rs.Name]; ps != nil {
 			plan.Services = append(plan.Services, *ps)
 		}
+	}
+	if len(plan.Services) == 0 && len(plan.Skipped) > 0 {
+		rows := make([]string, 0, len(plan.Skipped))
+		for _, skip := range plan.Skipped {
+			rows = append(rows, skip.TaskID+" "+skip.String())
+		}
+		return plan, fmt.Errorf("%w: %s; nothing is left to add to release %s, so close those tasks through their override reviews instead", ErrReleaseTasksAllOverridden, strings.Join(rows, "; "), release.ID)
 	}
 	return plan, nil
 }

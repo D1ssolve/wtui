@@ -10,6 +10,8 @@ import (
 	"github.com/D1ssolve/wtui/internal/gitflow"
 )
 
+var ErrReleaseTaskOverridden = errors.New("release: task service overridden after the release took it")
+
 func (m *manager) releaseTaskMergeConfigInput() string {
 	if m == nil || m.cfg == nil || m.cfg.Release == nil || !m.flow.TaskMergeAtReleasePrepare() {
 		return ""
@@ -148,6 +150,23 @@ func (m *manager) checkReleaseTaskRule(ctx context.Context, taskID, service, bra
 	rule, ok := scoped.flow.ServiceOverride(service, gitflow.DetectBranchType(branch, scoped.flow))
 	if ok && (rule.CloseStrategy != gitflow.CloseStrategyReviewRequest || len(rule.ReviewTargets) != 1 || rule.ReviewTargets[0] != integration) {
 		return fmt.Errorf("integrate_tasks: %s/%s needs a single review into %s; configured close: %s", service, branch, integration, gitflow.DescribeSteps(rule.Close, ", "))
+	}
+	return nil
+}
+
+// checkMemberNotOverridden fails for a manifest row whose service got a task
+// override after the release took it: its task MR targets the override, not
+// the integration branch, so planning the row would only report a missing MR.
+func (m *manager) checkMemberNotOverridden(ctx context.Context, taskID, service string) error {
+	if m.flow == nil {
+		return nil
+	}
+	scoped, err := m.forTask(ctx, taskID)
+	if err != nil {
+		return fmt.Errorf("release task merge plan: %w", err)
+	}
+	if skip, ok := releaseOverrideSkip(scoped.flow, taskID, service); ok {
+		return fmt.Errorf("%w: task %s %s; clear the %s override on task %s to ship it in this release", ErrReleaseTaskOverridden, taskID, skip, service, taskID)
 	}
 	return nil
 }

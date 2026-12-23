@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/D1ssolve/wtui/internal/domain"
@@ -15,8 +16,9 @@ import (
 )
 
 var (
-	ErrServiceFlowOverrideTaskBranch = errors.New("override target is a branch of this task")
-	ErrServiceFlowOverrideMRConflict = errors.New("conflicting MR")
+	ErrServiceFlowOverrideTaskBranch    = errors.New("override target is a branch of this task")
+	ErrServiceFlowOverrideMRConflict    = errors.New("conflicting MR")
+	ErrServiceFlowOverrideActiveRelease = errors.New("service is in an active release")
 )
 
 // forTask runs after the task lock (when held). Never publish the copy back
@@ -132,6 +134,9 @@ func (m *manager) SetServiceFlowOverride(ctx context.Context, taskID, service st
 	if err != nil {
 		return err
 	}
+	if err := m.checkNoActiveReleaseTakes(ctx, taskID, service); err != nil {
+		return err
+	}
 	o = gitflow.TaskServiceOverride{Into: strings.TrimSpace(o.Into), ThenInto: strings.TrimSpace(o.ThenInto)}
 	layer, err := m.flow.WithTaskOverrides(
 		map[string]gitflow.TaskServiceOverride{service: o},
@@ -167,6 +172,27 @@ func (m *manager) SetServiceFlowOverride(ctx context.Context, taskID, service st
 		}
 		metadata.Services[service] = o
 	})
+}
+
+// checkNoActiveReleaseTakes rejects an override for a service an unfinished
+// release already integrates: the release would expect a task MR into its
+// integration branch that the override no longer opens.
+func (m *manager) checkNoActiveReleaseTakes(ctx context.Context, taskID, service string) error {
+	releases, err := m.listReleaseManifestsWithContext(ctx)
+	if err != nil {
+		return fmt.Errorf("check releases of task %s: %w", taskID, err)
+	}
+	for _, rel := range releases {
+		if !isReleaseActiveStatus(rel.Status) {
+			continue
+		}
+		for _, rs := range rel.Services {
+			if rs.Name == service && slices.ContainsFunc(rs.FeatureBranches, func(fb domain.ReleaseFeatureBranch) bool { return fb.TaskID == taskID }) {
+				return fmt.Errorf("%w: release %s (%s) integrates %s of task %s; finish or reject release %s, then set the override", ErrServiceFlowOverrideActiveRelease, rel.ID, rel.Status, service, taskID, rel.ID)
+			}
+		}
+	}
+	return nil
 }
 
 // checkOverrideReviews rejects a redirect while an open or merged MR from the
