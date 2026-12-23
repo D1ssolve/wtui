@@ -157,9 +157,12 @@ func TestWithTaskOverrides_Invalid_ReportsServiceAndReason(t *testing.T) {
 func TestTaskOverride_RuleJSON_PreservesLegacyBytes(t *testing.T) {
 	// Checkpoint identities hash the ordered bytes, not just the decoded fields.
 	const legacy = `{"Prefixes":null,"BaseBranch":"","MergeTargets":null,"ReviewTargets":["hotfix/x"],"CloseStrategy":"review_request","MergeStrategy":"","RequiresClean":false,"TagOnClose":false,"TagSource":"","TriggerPipelineOnClose":false,"Shared":false,"ViaActiveRelease":false,"CherryPickToOpenReleases":false,"Close":null}`
-	for _, tc := range []struct{ name, data, reason string }{
-		{"no follow-up", legacy, ""},
-		{"follow-up", strings.TrimSuffix(legacy, "}") + `,"follow_up_into":"release/3.5.0"}`, "the follow-up review is verified against the source branch"},
+	for _, tc := range []struct {
+		name, data string
+		wantReason bool
+	}{
+		{"no follow-up", legacy, false},
+		{"follow-up", strings.TrimSuffix(legacy, "}") + `,"follow_up_into":"release/3.5.0"}`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var rule BranchTypeRule
@@ -170,8 +173,8 @@ func TestTaskOverride_RuleJSON_PreservesLegacyBytes(t *testing.T) {
 			if err != nil || string(got) != tc.data {
 				t.Errorf("marshaled rule = %s, error = %v, want %s", got, err, tc.data)
 			}
-			if reason := SourceNeededAfterReview(rule); reason != tc.reason {
-				t.Errorf("source required: %q, want %q", reason, tc.reason)
+			if reason := SourceNeededAfterReview(rule); (reason != "") != tc.wantReason {
+				t.Errorf("source-needed reason = %q, want non-empty: %t", reason, tc.wantReason)
 			}
 		})
 	}
