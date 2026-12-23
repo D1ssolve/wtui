@@ -41,6 +41,8 @@ type TaskMergeResult struct {
 	Skipped []string
 	Steps   []string
 	Errs    map[string]error
+	// TrackerWarning is set when the tracker update failed; the next M retries it.
+	TrackerWarning string
 
 	delivery []string // service@task-head per merged service, for tracker idempotence
 }
@@ -162,6 +164,7 @@ func (m *manager) mergeTaskMRs(ctx context.Context, taskID, serviceName string, 
 			warning = m.syncTrackerDelivery(ctx, taskID, issue, result.delivery)
 		}
 		if warning != "" {
+			result.TrackerWarning = warning
 			result.Steps = append(result.Steps, warning)
 		}
 	}

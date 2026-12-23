@@ -3,6 +3,7 @@ package task
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -48,21 +49,40 @@ func (m *manager) trackerDeliveryReady(ctx context.Context, taskID string, issue
 }
 
 // syncTrackerDelivery reports mr_merged once per delivered set of task heads,
-// so a re-run of M after delivery does not repeat the transition.
+// so a re-run of M after delivery does not repeat the transition. The delivery
+// is recorded only after the tracker accepted it; a failure is returned as a
+// warning and the next M tries again, unless the issue already sits in the
+// target status: the tracker offers no transition to it, so a retry could
+// never succeed.
 func (m *manager) syncTrackerDelivery(ctx context.Context, taskID string, issue *domain.Issue, delivery []string) string {
 	if m.tracker == nil || issue == nil || issue.Provider != domain.IssueJira {
 		return ""
 	}
+	failed := func(err error) string {
+		return "[tracker] " + issue.Key + ": mr_merged failed: " + err.Error() + "; press M again to retry the tracker update"
+	}
+	// reported is empty when the tracker holds the delivery, else the warning.
+	reported := func() string {
+		err := m.syncTracker(ctx, issue, onMRMerged, nil, nil)
+		if err == nil {
+			return ""
+		}
+		if detail, getErr := m.tracker.GetIssue(ctx, issue.Key); getErr == nil && strings.EqualFold(detail.Status, onMRMerged(m.cfg.Tracker.Transitions)) {
+			return ""
+		}
+		return failed(err)
+	}
 	if len(delivery) == 0 {
-		m.syncTracker(ctx, issue, onMRMerged, nil, nil)
-		return ""
+		return reported()
 	}
 	key := strings.Join(slices.Sorted(slices.Values(delivery)), ",")
 	dir := m.taskDir(taskID)
 	if metadata, err := readTaskMetadata(dir); err == nil && metadata.TrackerDelivery == key {
 		return ""
 	}
-	m.syncTracker(ctx, issue, onMRMerged, nil, nil)
+	if warning := reported(); warning != "" {
+		return warning
+	}
 	if err := updateTaskMetadata(dir, func(metadata *taskMetadata) { metadata.TrackerDelivery = key }); err != nil {
 		return "[tracker] " + issue.Key + ": mr_merged sent but not recorded: " + err.Error() + "; the next M moves the issue again"
 	}
@@ -84,12 +104,15 @@ func (m *manager) GetTrackerIssue(ctx context.Context, key string) (tracker.Issu
 }
 
 // syncTracker mirrors a finished wtui operation into the task's issue. It is
-// best effort: the git/forge work already happened, so failures only warn.
-func (m *manager) syncTracker(ctx context.Context, issue *domain.Issue, pick func(config.TrackerTransitions) string, mrURLs []string, statusCh chan<- string) {
+// best effort: the git/forge work already happened, so failures only warn;
+// callers that must know whether the update landed read the returned error.
+func (m *manager) syncTracker(ctx context.Context, issue *domain.Issue, pick func(config.TrackerTransitions) string, mrURLs []string, statusCh chan<- string) error {
 	if m.tracker == nil || issue == nil || issue.Provider != domain.IssueJira {
-		return
+		return nil
 	}
+	var failures []error
 	warn := func(action string, err error) {
+		failures = append(failures, fmt.Errorf("%s: %w", action, err))
 		m.logger.WarnContext(ctx, "tracker sync failed", slog.String("issue", issue.Key), slog.String("action", action), slog.String("error", err.Error()))
 		if statusCh != nil {
 			sendLine(ctx, statusCh, "[tracker] "+issue.Key+": "+action+" failed: "+err.Error()+"; update the issue manually")
@@ -108,6 +131,7 @@ func (m *manager) syncTracker(ctx context.Context, issue *domain.Issue, pick fun
 			warn("comment", err)
 		}
 	}
+	return errors.Join(failures...)
 }
 
 func onTaskCreated(t config.TrackerTransitions) string { return t.TaskCreated }
