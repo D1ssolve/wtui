@@ -400,18 +400,8 @@ type cmdManager struct {
 func TestConvertHotfixCmd_CallsManager(t *testing.T) {
 	mgr := &cmdManager{}
 	params := task.ConvertHotfixParams{SourceTaskID: "IN-1", TargetTaskID: "IN-2"}
-	msg := convertHotfixCmd(mgr, params, 7)()
-	batch, ok := msg.(tea.BatchMsg)
-	if !ok {
-		t.Fatalf("msg = %T, want tea.BatchMsg", msg)
-	}
-
-	var done ConvertHotfixDoneMsg
-	for _, cmd := range batch {
-		if value, ok := cmd().(ConvertHotfixDoneMsg); ok {
-			done = value
-		}
-	}
+	msg, _ := runStatusCmd(t, convertHotfixCmd(mgr, params, 7))
+	done, _ := msg.(ConvertHotfixDoneMsg)
 	if mgr.convertCalls != 1 || mgr.convertParams.SourceTaskID != "IN-1" || mgr.convertParams.TargetTaskID != "IN-2" {
 		t.Fatalf("convert call = %d/%+v", mgr.convertCalls, mgr.convertParams)
 	}
@@ -1263,24 +1253,8 @@ func TestInitTaskCmd_PartialFailureEmitsPartialInitDoneMsg(t *testing.T) {
 		initErr: errors.New("partial failure"),
 	}
 
-	msg := initTaskCmd(mgr, task.InitParams{TaskID: "T-1"}, 7)()
-	batch, ok := msg.(tea.BatchMsg)
-	if !ok {
-		t.Fatalf("msg = %T, want tea.BatchMsg", msg)
-	}
-
-	var partial PartialInitDoneMsg
-	var found bool
-	for _, cmd := range batch {
-		if cmd == nil {
-			continue
-		}
-		if m, ok := cmd().(PartialInitDoneMsg); ok {
-			partial = m
-			found = true
-			break
-		}
-	}
+	msg, _ := runStatusCmd(t, initTaskCmd(mgr, task.InitParams{TaskID: "T-1"}, 7))
+	partial, found := msg.(PartialInitDoneMsg)
 
 	if !found {
 		t.Fatal("PartialInitDoneMsg not found")
@@ -1306,24 +1280,8 @@ func TestAddServiceCmd_PartialFailureEmitsPartialAddDoneMsg(t *testing.T) {
 		addErr: errors.New("partial failure"),
 	}
 
-	msg := addServiceCmd(mgr, task.AddParams{TaskID: "T-2"}, 7)()
-	batch, ok := msg.(tea.BatchMsg)
-	if !ok {
-		t.Fatalf("msg = %T, want tea.BatchMsg", msg)
-	}
-
-	var partial PartialAddDoneMsg
-	var found bool
-	for _, cmd := range batch {
-		if cmd == nil {
-			continue
-		}
-		if m, ok := cmd().(PartialAddDoneMsg); ok {
-			partial = m
-			found = true
-			break
-		}
-	}
+	msg, _ := runStatusCmd(t, addServiceCmd(mgr, task.AddParams{TaskID: "T-2"}, 7))
+	partial, found := msg.(PartialAddDoneMsg)
 
 	if !found {
 		t.Fatal("PartialAddDoneMsg not found")
@@ -1397,99 +1355,86 @@ func TestRetryReleaseTaskMergesCmdPassesExactPlan(t *testing.T) {
 	}
 }
 
-// runStatusBatch executes a status-channel command batch and returns the
-// CommandDoneMsg plus whether the reader observed a drained (closed) channel.
-func runStatusBatch(t *testing.T, cmd tea.Cmd) (CommandDoneMsg, bool) {
+// runStatusCmd follows a status command's messages as Bubble Tea delivers them and returns its
+// result with the status lines delivered before it.
+func runStatusCmd(t *testing.T, cmd tea.Cmd) (tea.Msg, []string) {
 	t.Helper()
-	batch, ok := cmd().(tea.BatchMsg)
-	if !ok {
-		t.Fatalf("msg = %T, want tea.BatchMsg", batch)
-	}
-	var done CommandDoneMsg
-	drained := false
-	for _, sub := range batch {
-		switch v := sub().(type) {
-		case CommandDoneMsg:
-			done = v
-		case channelDrainedMsg:
-			drained = true
+	var lines []string
+	for {
+		msg := cmd()
+		line, ok := msg.(OutputLineMsg)
+		if !ok {
+			return msg, lines
 		}
+		lines = append(lines, line.Line)
+		cmd = line.Next
 	}
-	return done, drained
 }
 
-func TestSyncTaskCmd_ClosesChannelAndReaderDrains(t *testing.T) {
+func runStatusDone(t *testing.T, cmd tea.Cmd) CommandDoneMsg {
+	t.Helper()
+	msg, _ := runStatusCmd(t, cmd)
+	done, ok := msg.(CommandDoneMsg)
+	if !ok {
+		t.Fatalf("result = %T, want CommandDoneMsg", msg)
+	}
+	return done
+}
+
+func TestSyncTaskCmd_DeliversResult(t *testing.T) {
 	mgr := &cmdManager{}
-	done, drained := runStatusBatch(t, syncTaskCmd(mgr, "IN-1", task.SyncStrategyRebase, 7))
+	done := runStatusDone(t, syncTaskCmd(mgr, "IN-1", task.SyncStrategyRebase, 7))
 	if done.Err != nil || done.Op != "Sync task IN-1" {
 		t.Fatalf("done = %#v", done)
 	}
 	if mgr.syncTaskTaskID != "IN-1" || mgr.syncTaskStrategy != task.SyncStrategyRebase {
 		t.Fatalf("SyncTask called with id=%q strategy=%v", mgr.syncTaskTaskID, mgr.syncTaskStrategy)
 	}
-	if !drained {
-		t.Fatal("status channel was not closed by syncTaskCmd; reader did not drain")
-	}
 }
 
-func TestSyncTaskCmd_ErrorPathStillClosesChannel(t *testing.T) {
+func TestSyncTaskCmd_ErrorPathDeliversResult(t *testing.T) {
 	mgr := &cmdManager{}
 	mgr.syncTaskErr = errors.New("sync failed")
-	done, drained := runStatusBatch(t, syncTaskCmd(mgr, "IN-1", task.SyncStrategyMerge, 7))
+	done := runStatusDone(t, syncTaskCmd(mgr, "IN-1", task.SyncStrategyMerge, 7))
 	if done.Err == nil {
 		t.Fatal("done.Err = nil, want sync error")
 	}
-	if !drained {
-		t.Fatal("status channel was not closed on error path")
-	}
 }
 
-func TestSyncServiceCmd_ClosesChannelAndReaderDrains(t *testing.T) {
+func TestSyncServiceCmd_DeliversResult(t *testing.T) {
 	mgr := &cmdManager{}
-	done, drained := runStatusBatch(t, syncServiceCmd(mgr, "IN-1", "api", task.SyncStrategyMerge, 7))
+	done := runStatusDone(t, syncServiceCmd(mgr, "IN-1", "api", task.SyncStrategyMerge, 7))
 	if done.Err != nil || done.Op != "Sync service api" {
 		t.Fatalf("done = %#v", done)
 	}
-	if !drained {
-		t.Fatal("status channel was not closed by syncServiceCmd; reader did not drain")
-	}
 }
 
-func TestSyncServiceCmd_ErrorPathStillClosesChannel(t *testing.T) {
+func TestSyncServiceCmd_ErrorPathDeliversResult(t *testing.T) {
 	mgr := &cmdManager{}
 	mgr.syncServiceErr = errors.New("sync failed")
-	done, drained := runStatusBatch(t, syncServiceCmd(mgr, "IN-1", "api", task.SyncStrategyMerge, 7))
+	done := runStatusDone(t, syncServiceCmd(mgr, "IN-1", "api", task.SyncStrategyMerge, 7))
 	if done.Err == nil {
 		t.Fatal("done.Err = nil, want sync error")
 	}
-	if !drained {
-		t.Fatal("status channel was not closed on error path")
-	}
 }
 
-func TestPushTaskCmd_ClosesChannelAndReaderDrains(t *testing.T) {
+func TestPushTaskCmd_DeliversResult(t *testing.T) {
 	mgr := &cmdManager{}
-	done, drained := runStatusBatch(t, pushTaskCmd(mgr, "IN-1", 7))
+	done := runStatusDone(t, pushTaskCmd(mgr, "IN-1", 7))
 	if done.Err != nil || done.Op != "Push task IN-1" {
 		t.Fatalf("done = %#v", done)
 	}
 	if mgr.pushTaskID != "IN-1" {
 		t.Fatalf("PushTask called with id=%q", mgr.pushTaskID)
 	}
-	if !drained {
-		t.Fatal("status channel was not closed by pushTaskCmd; reader did not drain")
-	}
 }
 
-func TestPushTaskCmd_ErrorPathStillClosesChannel(t *testing.T) {
+func TestPushTaskCmd_ErrorPathDeliversResult(t *testing.T) {
 	mgr := &cmdManager{}
 	mgr.pushTaskErr = errors.New("push failed")
-	done, drained := runStatusBatch(t, pushTaskCmd(mgr, "IN-1", 7))
+	done := runStatusDone(t, pushTaskCmd(mgr, "IN-1", 7))
 	if done.Err == nil {
 		t.Fatal("done.Err = nil, want push error")
-	}
-	if !drained {
-		t.Fatal("status channel was not closed on error path")
 	}
 }
 

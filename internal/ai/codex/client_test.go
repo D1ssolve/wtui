@@ -193,6 +193,35 @@ func TestExplainAndDraftWorkflow_UseTheSameIsolatedProcess(t *testing.T) {
 	}
 }
 
+func TestExplain_SelectsInstructionsAndParserByScope(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		request ai.FailureRequest
+		result  string
+		want    string
+		ok      bool
+	}{
+		{"recovered task", ai.FailureRequest{Error: "private-diff", Scope: ai.FailureScopeTask, Recovered: true}, `{"cause":"ok","steps":[]}`, ai.TaskExplainInstructions, true},
+		{"failed task", ai.FailureRequest{Error: "private-diff", Scope: ai.FailureScopeTask}, `{"cause":"ok","steps":[]}`, ai.TaskExplainInstructions, false},
+		{"release", ai.FailureRequest{Error: "private-diff"}, `{"cause":"ok","steps":["retry"]}`, ai.ExplainInstructions, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fakeCodex(t)
+			prompt := filepath.Join(t.TempDir(), "prompt")
+			t.Setenv("WTUI_CODEX_PROMPT", prompt)
+			t.Setenv("WTUI_CODEX_RESULT", tt.result)
+			_, err := New("", 10*time.Second).Explain(t.Context(), tt.request)
+			if (err == nil) != tt.ok {
+				t.Fatalf("err = %v, want ok = %t", err, tt.ok)
+			}
+			input, err := os.ReadFile(prompt)
+			if err != nil || !strings.HasPrefix(string(input), tt.want+"{") {
+				t.Fatalf("prompt does not start with the expected instructions (err = %v)", err)
+			}
+		})
+	}
+}
+
 // The subprocess fixture exercises the actual executable, stdin and file boundary.
 func TestCodexProcess(t *testing.T) {
 	if os.Getenv("WTUI_CODEX_HELPER") != "1" {
@@ -263,6 +292,11 @@ func TestCodexProcess(t *testing.T) {
 	input, err := io.ReadAll(os.Stdin)
 	if err != nil || !strings.Contains(string(input), "private-diff") || strings.Contains(strings.Join(args, " "), "private-diff") {
 		fail("request not supplied privately through stdin")
+	}
+	if file := os.Getenv("WTUI_CODEX_PROMPT"); file != "" {
+		if err := os.WriteFile(file, input, 0600); err != nil {
+			fail("cannot record prompt")
+		}
 	}
 	i = slices.Index(args, "--output-schema")
 	if i < 0 {

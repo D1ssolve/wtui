@@ -23,6 +23,28 @@ type FailureRequest struct {
 	Guidance  string `json:"guidance"`
 	Output    string `json:"recent_output"`
 	Workflow  string `json:"workflow"`
+	Recovered bool   `json:"recovered"`
+	// Scope selects instructions and parsing; it is not sent to the model.
+	Scope string `json:"-"`
+}
+
+// FailureScopeTask marks a request that explains one task's latest failure.
+const FailureScopeTask = "task"
+
+// ExplainInstructionsFor returns the instructions matching the request's scope.
+func ExplainInstructionsFor(request FailureRequest) string {
+	if request.Scope == FailureScopeTask {
+		return TaskExplainInstructions
+	}
+	return ExplainInstructions
+}
+
+// ParseExplanationFor applies the parser matching the request's scope.
+func ParseExplanationFor(request FailureRequest, data []byte) (Explanation, error) {
+	if request.Scope == FailureScopeTask {
+		return ParseTaskExplanation(data, request.Recovered)
+	}
+	return ParseExplanation(data)
 }
 
 type Explanation struct {
@@ -53,6 +75,16 @@ func decodeOne(data []byte, out any) error {
 
 // ParseExplanation is the trust boundary for model-written failure explanations.
 func ParseExplanation(data []byte) (Explanation, error) {
+	return parseExplanation(data, false)
+}
+
+// ParseTaskExplanation is ParseExplanation that also accepts an explicit empty "steps" array
+// for a recovered failure; a missing or null "steps" is still rejected.
+func ParseTaskExplanation(data []byte, recovered bool) (Explanation, error) {
+	return parseExplanation(data, recovered)
+}
+
+func parseExplanation(data []byte, allowNoSteps bool) (Explanation, error) {
 	var e Explanation
 	if err := decodeOne(data, &e); err != nil {
 		return Explanation{}, err
@@ -62,6 +94,7 @@ func ParseExplanation(data []byte) (Explanation, error) {
 		return Explanation{}, err
 	}
 	e.Cause = cause
+	explicitlyEmpty := e.Steps != nil && len(e.Steps) == 0
 	steps := e.Steps[:0]
 	for _, step := range e.Steps {
 		step, err := normalizeMetadataText(step)
@@ -73,7 +106,7 @@ func ParseExplanation(data []byte) (Explanation, error) {
 		}
 	}
 	e.Steps = steps
-	if e.Cause == "" || len(e.Steps) == 0 || len(e.Steps) > 8 {
+	if e.Cause == "" || (len(e.Steps) == 0 && !(allowNoSteps && explicitlyEmpty)) || len(e.Steps) > 8 {
 		return Explanation{}, fmt.Errorf("%w: expected a cause and one to eight steps", ErrInvalidResponse)
 	}
 	return e, nil

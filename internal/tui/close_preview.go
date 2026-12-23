@@ -54,6 +54,7 @@ func (m Model) finishClosePreview(msg ClosePlanReadyMsg) Model {
 		m.reportFailure("Plan close task", msg.Err)
 		return m
 	}
+	m.noteSuccess(nil)
 	if msg.Plan.HotfixReview {
 		m.modal = modal.NewHotfixCloseModal(msg.Plan)
 		m.modal.SetTerminalSize(m.width, m.height)

@@ -3,14 +3,269 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/gitflow"
+	"github.com/D1ssolve/wtui/internal/logutil"
 	"github.com/D1ssolve/wtui/internal/task"
+	"github.com/D1ssolve/wtui/internal/tui/modal"
+	"github.com/D1ssolve/wtui/internal/tui/panels"
 )
+
+const (
+	maxTaskFailures        = 32
+	taskFailureOutputLines = 40
+	loadTaskWorkflowOp     = "Load task workflow"
+)
+
+// taskFailure is the latest failure of one task, as E explains it.
+type taskFailure struct {
+	op, err, output string
+	// services the failure is about; nil means the whole operation.
+	services  []string
+	seq       uint64
+	recovered bool
+}
+
+// taskOp is the registry entry that attributes output, failures and successes to one operation.
+// update gives every foreground operation one when it starts and every other message its own, so
+// the lines of one operation never enter another's failure snapshot.
+type taskOp struct {
+	tag        uint64 // output lines of this operation carry it
+	start      int    // output position where its window begins
+	generation uint64 // operationGeneration of a foreground operation
+	taskID     string
+	name       string
+	service    string
+	// covers lists the services the operation was started for (nil: the whole task); its
+	// failures are about them and only its full success covers them.
+	covers   []string
+	declared bool // identity declared where the operation started (beginTaskOp)
+	stale    bool // a superseded read: never recorded, never recovers
+}
+
+// beginTaskOp declares the identity of the foreground operation the current message starts,
+// for results that cannot carry it themselves.
+func (m *Model) beginTaskOp(taskID, name string, covers ...string) {
+	m.startingOp = &taskOp{taskID: taskID, name: name, covers: covers, declared: true}
+}
+
+// serviceLoadStale reports whether a service read is older than one already handled; reads
+// are numbered when issued, so a late answer of an earlier read is stale.
+func (m *Model) serviceLoadStale(load uint64) bool {
+	if load == 0 {
+		return false
+	}
+	if load < m.servicesLoadSeen {
+		return true
+	}
+	m.servicesLoadSeen = load
+	return false
+}
+
+func (m *Model) newOp(start int) taskOp {
+	m.opTags++
+	return taskOp{tag: m.opTags, start: start}
+}
+
+// startForeground registers the foreground operation started by the message just handled and
+// claims the lines that message printed.
+func (m *Model) startForeground(start int) {
+	op := m.newOp(start)
+	op.generation = m.operationGeneration
+	if s := m.startingOp; s != nil {
+		op.taskID, op.name, op.covers, op.declared = s.taskID, s.name, s.covers, true
+	}
+	m.foreground = op
+	m.outputPanel.Retag(start, op.tag)
+}
+
+// completion attributes the result of a foreground operation to the registered operation that
+// started at generation. A result fed without its start gets a window of unattributed output
+// since the previous failure.
+func (m *Model) completion(generation uint64, taskID, name, service string) taskOp {
+	op := m.foreground
+	if op.tag == 0 || op.generation != generation {
+		op = m.newOp(m.outputMark)
+	}
+	if op.taskID == "" {
+		op.taskID = taskID
+	}
+	if op.service == "" {
+		op.service = service
+	}
+	op.name = name
+	return op
+}
+
+// own attributes a message that is not part of a running foreground operation: only the lines it
+// prints itself are its output.
+func (m *Model) own(taskID, name, service string) taskOp {
+	op := m.newOp(m.outputPanel.Len())
+	op.taskID, op.name, op.service = taskID, name, service
+	return op
+}
+
+// attribute is the single table of which operation, task and service a message belongs to.
+func (m *Model) attribute(msg tea.Msg) taskOp {
+	switch msg := msg.(type) {
+	case OutputLineMsg:
+		// Status lines arrive only from the running operation's ordered stream.
+		if m.opRunning && m.foreground.tag != 0 {
+			return m.foreground
+		}
+		return taskOp{}
+	case CommandDoneMsg:
+		return m.completion(msg.Generation, msg.TaskID, msg.Op, "")
+	case PartialInitDoneMsg:
+		return m.completion(msg.Generation, msg.Result.TaskID, msg.Op, "")
+	case PartialAddDoneMsg:
+		return m.completion(msg.Generation, msg.Result.TaskID, msg.Op, "")
+	case ConvertHotfixDoneMsg:
+		return m.completion(msg.Generation, msg.SourceTaskID, convertHotfixOp(msg.SourceTaskID, msg.TargetTaskID), "")
+	case TaskAdvanceDoneMsg:
+		return m.completion(msg.Generation, msg.TaskID, "Task "+msg.TaskID+" workflow", "")
+	case TaskMergeDoneMsg:
+		return m.completion(msg.Generation, msg.Result.TaskID, "Merge task MRs", "")
+	case CloseTaskFinishedMsg:
+		return m.completion(msg.Generation, m.closeTaskID(msg.Result.TaskID), "Close task", "")
+	case ClosePlanReadyMsg:
+		return m.completion(msg.Generation, m.closeTaskID(msg.Plan.TaskID), "Plan close task", "")
+	case ValidationResultMsg:
+		return m.completion(msg.Generation, msg.TaskID, "Validate task "+msg.TaskID, "")
+	case TagListMsg:
+		return m.completion(msg.Generation, msg.TaskID, "List tags", "")
+	case ForgeResultMsg:
+		return m.completion(msg.Generation, msg.TaskID, forgeOpName(msg.Op, msg.TaskID, msg.ServiceName), msg.ServiceName)
+	case LazygitDoneMsg:
+		return m.completion(msg.Generation, msg.TaskID, lazygitOp(msg.ServiceName), msg.ServiceName)
+	case TaskMergeInspectionMsg:
+		return m.completion(m.operationGeneration, msg.TaskID, "Inspect task MRs", "")
+	case TaskCleanupPlanReadyMsg:
+		return m.completion(msg.OperationGeneration, msg.TaskID, "Plan task cleanup for "+msg.TaskID, "")
+	case TaskCleanupDoneMsg:
+		return m.completion(msg.OperationGeneration, msg.TaskID, "Task cleanup for "+msg.TaskID, "")
+	// Task actions that can fail before their command starts.
+	case modal.ForgeMergeMRMsg:
+		return m.own(msg.TaskID, "Inspect task MRs", msg.ServiceName)
+	case modal.ForgePipelineStatusMsg:
+		return m.own(msg.TaskID, forgeOpName("pipeline_status", msg.TaskID, msg.ServiceName), msg.ServiceName)
+	case modal.ForgeListIssuesMsg:
+		return m.own(msg.TaskID, forgeOpName("list_issues", msg.TaskID, msg.ServiceName), msg.ServiceName)
+	case panels.OpenLazygitServiceMsg:
+		return m.own(msg.TaskID, lazygitOp(msg.ServiceName), msg.ServiceName)
+	// Background reads of one task; a superseded read is stale.
+	case TaskWorkflowLoadedMsg:
+		op := m.own(msg.TaskID, loadTaskWorkflowOp, "")
+		op.stale = msg.Generation != m.taskWorkflowGeneration
+		return op
+	case ServicesLoadedMsg:
+		op := m.own(msg.TaskID, loadServicesOp(msg.TaskID), "")
+		op.stale = m.serviceLoadStale(msg.Load) || msg.Generation != m.taskWorkflowGeneration
+		return op
+	case LoadFailedMsg:
+		op := m.own(msg.TaskID, msg.Op, "")
+		op.stale = m.serviceLoadStale(msg.Load) || msg.TaskID != "" && msg.Generation != m.taskWorkflowGeneration
+		return op
+	case CloneSourceServicesLoadedMsg:
+		return m.own(msg.SourceTaskID, "Load source task "+msg.SourceTaskID, "")
+	}
+	return m.own("", "", "")
+}
+
+func (m *Model) closeTaskID(fromResult string) string {
+	if m.pendingCloseTask != nil {
+		return m.pendingCloseTask.ID
+	}
+	return fromResult
+}
+
+func forgeOpName(op, taskID, serviceName string) string {
+	if op == "create_missing_mrs" {
+		return "Create missing MR/PRs for " + taskID
+	}
+	return "Forge " + op + " for " + serviceName
+}
+
+func lazygitOp(serviceName string) string { return "Open lazygit for " + serviceName }
+
+func convertHotfixOp(source, target string) string {
+	return "Convert hotfix " + source + " to feature task " + target
+}
+
+// noteFailure records err as the latest failure of the task the handled message belongs to, with
+// a redacted snapshot of that operation's own output taken now.
+func (m *Model) noteFailure(err error, services []string) {
+	op := m.attributed
+	defer func() { m.outputMark = m.outputPanel.Len() }()
+	if op.taskID == "" || op.stale {
+		return
+	}
+	if services == nil {
+		services = op.scope()
+	}
+	if m.taskFailures == nil {
+		m.taskFailures = make(map[string]taskFailure)
+	}
+	if _, ok := m.taskFailures[op.taskID]; !ok && len(m.taskFailures) >= maxTaskFailures {
+		oldest := ""
+		for id, f := range m.taskFailures {
+			if oldest == "" || f.seq < m.taskFailures[oldest].seq {
+				oldest = id
+			}
+		}
+		delete(m.taskFailures, oldest)
+	}
+	m.failureSeq++
+	m.taskFailures[op.taskID] = taskFailure{
+		op:       op.name,
+		err:      logutil.RedactURLUserinfo(err.Error()),
+		output:   logutil.RedactURLUserinfo(m.outputPanel.TextOf(op.tag, op.start, taskFailureOutputLines)),
+		services: services,
+		seq:      m.failureSeq,
+	}
+}
+
+// noteSuccess marks the task's latest failure recovered when the handled message reports full
+// success of the same operation covering every failed service; covered nil means the whole
+// operation. Partial, skipped, blocked or waiting results must not call it.
+func (m *Model) noteSuccess(covered []string) {
+	op := m.attributed
+	if op.taskID == "" || op.stale {
+		return
+	}
+	if covered == nil {
+		covered = op.scope()
+	}
+	f, ok := m.taskFailures[op.taskID]
+	if !ok || f.op != op.name {
+		return
+	}
+	if covered != nil && (f.services == nil || slices.ContainsFunc(f.services, func(s string) bool { return !slices.Contains(covered, s) })) {
+		return
+	}
+	f.recovered = true
+	m.taskFailures[op.taskID] = f
+}
+
+// scope is the services an operation is about: those declared at its start, else the service its
+// result names; nil is the whole task.
+func (op taskOp) scope() []string {
+	if op.covers != nil {
+		return op.covers
+	}
+	if op.service != "" {
+		return []string{op.service}
+	}
+	return nil
+}
 
 // Used instead of global key hints while the confirmation dialog has the keyboard.
 const forceCleanupNext = "Decide in the Confirm Force Cleanup dialog whether to remove the remaining local files."
@@ -44,12 +299,22 @@ func (m *Model) reportFailure(op string, err error, attrs ...slog.Attr) {
 		action = m.diagnosisAction()
 	}
 	m.outputPanel.AppendLine("Next: " + m.inContext(action))
+	m.noteFailure(err, nil)
 }
 
 func (m *Model) reportFailureNext(op string, err error, action string) {
 	m.logger.Error("operation failed", "op", op, "err", err.Error())
 	m.outputPanel.AppendLine(op + " failed: " + failureCause(err))
 	m.outputPanel.AppendLine("Next: " + action)
+	m.noteFailure(err, nil)
+}
+
+func workflowGuidance(w *domain.WorkflowSummary) string {
+	lines := []string{w.NextAction}
+	for _, s := range w.Services {
+		lines = append(lines, strings.TrimSpace(s.ServiceName+": "+s.Status+" "+s.Detail))
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
 func (m *Model) reportNext(err error) {
@@ -59,6 +324,7 @@ func (m *Model) reportNext(err error) {
 		action = m.diagnosisAction()
 	}
 	m.outputPanel.AppendLine("Next: " + m.inContext(action))
+	m.noteFailure(err, nil)
 }
 
 func (m Model) inContext(action string) string {
@@ -108,6 +374,23 @@ func (m *Model) reportServiceNext(failures []serviceFailure, fallback string) {
 		}
 		m.outputPanel.AppendLine("Next: " + m.inContext(action) + " (for " + scope + ")")
 	}
+	errs := make([]error, len(failures))
+	names := make([]string, len(failures))
+	for i, f := range failures {
+		errs[i], names[i] = fmt.Errorf("%s: %w", f.name, f.err), f.name
+	}
+	m.noteFailure(errors.Join(errs...), names)
+}
+
+// closeStepFailure reports the failed steps of a close that continued past errors and returned none.
+func closeStepFailure(result task.CloseTaskResult) error {
+	var errs []error
+	for _, step := range result.Steps {
+		if step.Status == task.StepStatusFailed {
+			errs = append(errs, errors.New(step.Name+": "+step.Message))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func partialServiceFailures(result task.PartialFailureResult, fallback error) []serviceFailure {
@@ -146,8 +429,20 @@ func (m *Model) reportTaskMerge(msg TaskMergeDoneMsg) {
 		m.outputPanel.AppendLine("Merge task MRs finished with errors.")
 		m.reportServiceNext(failures, "")
 	default:
+		if len(msg.Result.Skipped) == 0 {
+			m.noteSuccess(m.mergeCoverage(msg.Result))
+		}
 		m.outputPanel.AppendLine("Merge task MRs done.")
 	}
+}
+
+// mergeCoverage is what a fully successful merge covers: the whole task for a task merge declared
+// at its start, else only the services it merged or queued.
+func (m *Model) mergeCoverage(result task.TaskMergeResult) []string {
+	if op := m.attributed; op.declared && op.covers == nil {
+		return nil
+	}
+	return append(append(make([]string, 0, len(result.Merged)+len(result.Queued)), result.Merged...), result.Queued...)
 }
 
 func (m *Model) reportReleaseMerge(msg ReleaseMergeDoneMsg) {

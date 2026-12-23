@@ -68,17 +68,29 @@ type Model struct {
 	defaultLogLevel slog.Level
 	pipelineView    *PipelineView
 
-	spinner                   spinner.Model
-	opRunning                 bool
-	operationGeneration       uint64
-	operationCancellation     operationCancellation
-	conversionRunning         bool
-	opProgress                *panels.OperationProgress
-	refreshing                bool
-	taskWorkflowGeneration    uint64
-	taskWorkflowPending       bool
-	taskWorkflow              *domain.WorkflowSummary
-	releaseWorkflow           *domain.WorkflowSummary
+	spinner                spinner.Model
+	opRunning              bool
+	operationGeneration    uint64
+	operationCancellation  operationCancellation
+	conversionRunning      bool
+	opProgress             *panels.OperationProgress
+	refreshing             bool
+	taskWorkflowGeneration uint64
+	taskWorkflowPending    bool
+	taskWorkflow           *domain.WorkflowSummary
+	taskWorkflowTaskID     string
+	releaseWorkflow        *domain.WorkflowSummary
+	// taskFailures holds each task's latest failure for E. The operation registry (see update and
+	// attribute) names the operation of the message being handled and of the running foreground
+	// operation; outputMark is the end of the last failure or finished operation.
+	taskFailures              map[string]taskFailure
+	failureSeq                uint64
+	outputMark                int
+	opTags                    uint64
+	servicesLoadSeen          uint64
+	foreground                taskOp
+	attributed                taskOp
+	startingOp                *taskOp
 	waitRefresh               waitRefresh
 	mergeInspectionGeneration uint64
 	mergeInspection           *mergeInspectionRequest
@@ -264,7 +276,29 @@ func (m Model) Init() tea.Cmd {
 	)
 }
 
+// update runs every message through the operation registry: the message is attributed to its
+// operation (attribute), the lines it prints carry that operation's tag, failures and successes
+// it reports are recorded for that operation's task, and a foreground operation it starts gets
+// its own registry entry.
 func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
+	start, running, generation := m.outputPanel.Len(), m.opRunning, m.operationGeneration
+	outer := m.attributed
+	m.attributed = m.attribute(msg)
+	m.outputPanel.SetTag(m.attributed.tag)
+	m, cmd := m.handle(msg)
+	switch {
+	case m.opRunning && (!running || m.operationGeneration != generation):
+		m.startForeground(start)
+	case running && !m.opRunning:
+		m.outputMark = m.outputPanel.Len()
+	}
+	m.startingOp = nil
+	m.attributed = outer
+	m.outputPanel.SetTag(outer.tag)
+	return m, cmd
+}
+
+func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 	if done, ok := msg.(workflowApplyDoneMsg); ok {
 		return m.finishWorkflowApply(done)
 	}
@@ -570,6 +604,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		case msg.Outcome == gitflow.OutcomeRejected:
 			m.outputPanel.AppendLine("Task " + msg.TaskID + " workflow rejected.")
 		default:
+			m.noteSuccess(nil)
 			m.outputPanel.AppendLine("Task " + msg.TaskID + " workflow updated.")
 		}
 		if selected := m.tasksPanel.SelectedTask(); selected != nil && selected.ID == msg.TaskID {
@@ -615,13 +650,19 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		}
 		if m.modal != nil {
 			// Never replace an open dialog, such as a close or merge confirmation.
+			if msg.Request.Recovered {
+				m.outputPanel.AppendLine(modal.RecoveredLine(msg.Request.Operation))
+			}
 			m.outputPanel.AppendLine("AI: " + msg.Explanation.Cause)
+			if msg.Request.Recovered {
+				return m, nil
+			}
 			for i, step := range msg.Explanation.Steps {
 				m.outputPanel.AppendLine(fmt.Sprintf("AI step %d: %s", i+1, step))
 			}
 			return m, nil
 		}
-		m.modal = modal.NewExplanationModal(msg.Subject, msg.Explanation)
+		m.modal = modal.NewExplanationModal(msg.Subject, msg.Request, msg.Explanation)
 		m.modal.SetTerminalSize(m.width, m.height)
 		return m, nil
 
@@ -923,7 +964,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		m.opRunning = true
 		m.operationGeneration++
 		m.outputPanel.AppendLine("Opening " + url + "...")
-		return m, tea.Batch(openURLCmd(url, "Open issue of "+msg.TaskID, m.operationGeneration), m.spinner.Tick)
+		return m, tea.Batch(openURLCmd(url, msg.TaskID, "Open issue of "+msg.TaskID, m.operationGeneration), m.spinner.Tick)
 
 	case modal.RunPaletteItemMsg:
 		return m.runPaletteAction(msg.ID)
@@ -1083,6 +1124,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		m.opRunning = true
 		m.operationGeneration++
 		m.outputPanel.AppendLine("Adding services to " + msg.TaskID + "...")
+		m.beginTaskOp(msg.TaskID, "Add services to "+msg.TaskID, msg.Services...)
 		m.pendingAddParams = &task.AddParams{
 			TaskID:     msg.TaskID,
 			Services:   msg.Services,
@@ -1374,6 +1416,13 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		m.pendingMerge = nil
 		m.opRunning = true
 		m.operationGeneration++
+		if msg.TaskID != "" {
+			var covers []string
+			if msg.ServiceName != "" {
+				covers = []string{msg.ServiceName}
+			}
+			m.beginTaskOp(msg.TaskID, "Merge task MRs", covers...)
+		}
 		if msg.ServiceName != "" {
 			m.outputPanel.AppendLine("Merging ready MR for service " + msg.ServiceName + "...")
 			if msg.Number > 0 {
@@ -1603,7 +1652,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		}
 		selected := m.tasksPanel.SelectedTask()
 		if selected == nil {
-			m.setServicesWorkflow(nil)
+			m.setServicesWorkflow("", nil)
 			m.servicesPanel.SetServices("", nil)
 			m.recalculateDimensions()
 			return m, nil
@@ -1614,9 +1663,10 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 
 	case ServicesLoadedMsg:
 		selected := m.tasksPanel.SelectedTask()
-		if msg.Generation != m.taskWorkflowGeneration || selected == nil || selected.ID != msg.TaskID {
+		if m.attributed.stale || selected == nil || selected.ID != msg.TaskID {
 			return m, nil
 		}
+		m.noteSuccess(nil)
 		m.servicesPanel.SetServices(msg.TaskID, msg.Services)
 		m.recalculateDimensions()
 		return m, nil
@@ -1690,15 +1740,16 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		}
 		m.taskWorkflowPending = false
 		if msg.Err != nil {
-			m.setServicesWorkflow(&domain.WorkflowSummary{
+			m.setServicesWorkflow(msg.TaskID, &domain.WorkflowSummary{
 				Blocker:    "Could not load task workflow; see OUTPUT for details",
 				NextAction: "check task configuration and repository access, then press r to retry",
 			})
-			m.reportFailure("Load task workflow", msg.Err, slog.String("task_id", msg.TaskID))
+			m.reportFailure(loadTaskWorkflowOp, msg.Err, slog.String("task_id", msg.TaskID))
 			m.recalculateDimensions()
 			return m, nil
 		}
-		m.setServicesWorkflow(&msg.Workflow)
+		m.noteSuccess(nil)
+		m.setServicesWorkflow(msg.TaskID, &msg.Workflow)
 		m.recalculateDimensions()
 		return m, nil
 
@@ -1713,6 +1764,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			m.reportFailure("Inspect task MRs", msg.Err)
 			return m, nil
 		}
+		m.noteSuccess(nil)
 		inspected := msg.Inspection.Services
 		if request.serviceName != "" {
 			inspected = nil
@@ -1873,6 +1925,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		m.noteSuccess(nil)
 		preview := msg.Plan.Preview()
 		if preview.TaskID == "" || preview.TaskID != msg.TaskID {
 			if m.cleanupQueueActive() {
@@ -1927,6 +1980,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			}
 			m.reportFailure("Task cleanup for "+msg.TaskID, msg.Err)
 		} else {
+			m.noteSuccess(nil)
 			m.failedTaskCleanupPlan = nil
 			m.taskCleanupForced = false
 			m.taskCleanupRemoteSelected = false
@@ -1956,6 +2010,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			m.outputPanel.AppendLine("Error: source task " + msg.SourceTaskID + " has no services to clone.")
 			return m, nil
 		}
+		m.noteSuccess(nil)
 		m.modal = modal.NewCloneInitDialogWithFlow(msg.SourceTaskID, m.defaultBranchPrefix(), m.flow, msg.Services, m.width, m.height)
 		return m, nil
 
@@ -2009,13 +2064,14 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 				m.outputPanel.AppendLine("Validation cancelled for task " + msg.TaskID + ".")
 				return m, nil
 			}
-			return m.update(CommandDoneMsg{Generation: msg.Generation, Err: msg.Err, Op: "Validate task " + msg.TaskID})
+			return m.update(CommandDoneMsg{Generation: msg.Generation, Err: msg.Err, Op: "Validate task " + msg.TaskID, TaskID: msg.TaskID})
 		}
 		if msg.Validation.Blocking {
 			m.pendingSyncTask = nil
 			m.modal = modal.NewValidationErrorModal(msg.Validation, m.width, m.height)
 			return m, nil
 		}
+		m.noteSuccess(nil)
 		if m.pendingSyncTask != nil {
 			pending := *m.pendingSyncTask
 			m.pendingSyncTask = nil
@@ -2055,8 +2111,14 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		m.finishOpProgress(msg.Err)
 		closeTask := m.resolveCloseTask(msg.Result.TaskID)
 		m.modal = modal.NewCloseTaskSummaryModal(closeTask, msg.Result, m.width, m.height)
-		if msg.Err != nil {
+		// A close that continued past errors returns no error, only failed steps; waiting is neither outcome.
+		switch stepErr := closeStepFailure(msg.Result); {
+		case msg.Err != nil:
 			m.reportFailure("Close task", msg.Err)
+		case stepErr != nil:
+			m.reportFailure("Close task", stepErr)
+		case msg.Result.Success && !msg.DryRun:
+			m.noteSuccess(nil)
 		}
 		m.pendingCloseTask = nil
 		return m, tea.Batch(loadTasksCmd(m.mgr, m.operationGeneration), m.maybeLoadServicesCmd())
@@ -2091,6 +2153,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			m.reportFailure("List tags", msg.Err)
 			return m, nil
 		}
+		m.noteSuccess(nil)
 		m.modal = modal.NewTagBrowserModal(msg.Tags, m.width, m.height)
 		return m, nil
 
@@ -2100,13 +2163,14 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		}
 		m.opRunning = false
 		if msg.Op == "create_missing_mrs" {
+			op := "Create missing MR/PRs for " + msg.TaskID
 			if msg.Err != nil {
-				m.reportFailure("Create missing MR/PRs for "+msg.TaskID, msg.Err)
+				m.reportFailure(op, msg.Err)
 				return m, nil
 			}
 			result, ok := msg.Data.(task.TaskMRCreateResult)
 			if !ok {
-				m.reportFailure("Create missing MR/PRs", errors.New("invalid result"))
+				m.reportFailure(op, errors.New("invalid result"))
 				return m, nil
 			}
 			var created, existing, failed int
@@ -2140,12 +2204,17 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 				m.modal.SetTerminalSize(m.width, m.height)
 			}
 			m.reportServiceNext(serviceErrs, "")
+			if len(serviceErrs) == 0 && len(confirmItems) == 0 {
+				m.noteSuccess(nil)
+			}
 			return m, nil
 		}
+		forgeOp := "Forge " + msg.Op + " for " + msg.ServiceName
 		if msg.Err != nil {
-			m.reportFailure("Forge "+msg.Op+" for "+msg.ServiceName, msg.Err)
+			m.reportFailure(forgeOp, msg.Err)
 			return m, nil
 		}
+		m.noteSuccess(nil)
 		if msg.Op == "list_issues" {
 			if issues, ok := msg.Data.([]forge.IssueInfo); ok {
 				m.modal = modal.NewIssueList(msg.ServiceName, issues, m.width, m.height)
@@ -2157,7 +2226,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		if msg.Op == "pipeline_status" && msg.Provider == forge.ForgeProviderGitLab {
 			statuses, ok := msg.Data.([]forge.PipelineStatus)
 			if !ok {
-				m.reportFailure("Forge pipeline_status for "+msg.ServiceName, errors.New("invalid result"))
+				m.reportFailure(forgeOp, errors.New("invalid result"))
 				return m, nil
 			}
 			var pipeline forge.PipelineStatus
@@ -2192,10 +2261,11 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.opRunning = false
-		if msg.Err != nil {
-			m.reportFailure("Open lazygit for "+msg.ServiceName, msg.Err)
+		if op := "Open lazygit for " + msg.ServiceName; msg.Err != nil {
+			m.reportFailure(op, msg.Err)
 		} else {
-			m.outputPanel.AppendLine("Open lazygit for " + msg.ServiceName + " done.")
+			m.noteSuccess(nil)
+			m.outputPanel.AppendLine(op + " done.")
 		}
 
 		return m, tea.Batch(loadTasksCmd(m.mgr, m.operationGeneration), loadServicesCmd(m.mgr, msg.TaskID, m.taskWorkflowGeneration, m.operationGeneration))
@@ -2227,6 +2297,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			m.pendingInitParams = nil
 			m.pendingAddParams = nil
 		} else {
+			m.noteSuccess(nil)
 			m.outputPanel.AppendLine(msg.Op + " done.")
 			if m.pendingInitParams != nil {
 				m.selectTaskOnLoad = m.pendingInitParams.TaskID
@@ -2252,6 +2323,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		if msg.Err != nil {
 			m.reportFailure(op, msg.Err)
 		} else {
+			m.noteSuccess(nil)
 			m.selectTaskOnLoad = msg.TargetTaskID
 			m.outputPanel.AppendLine(op + " done.")
 		}
@@ -2311,10 +2383,6 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		m.pendingInitParams = nil
 		m.pendingAddParams = nil
 		return m, tea.Batch(loadTasksCmd(m.mgr, m.operationGeneration), m.maybeLoadServicesCmd())
-
-	case channelDrainedMsg:
-
-		return m, nil
 
 	case spinner.TickMsg:
 		if m.opRunning {
@@ -3076,8 +3144,8 @@ func (m *Model) invalidateReleaseCleanupChecklist() {
 	}
 }
 
-func (m *Model) setServicesWorkflow(workflow *domain.WorkflowSummary) {
-	m.taskWorkflow = workflow
+func (m *Model) setServicesWorkflow(taskID string, workflow *domain.WorkflowSummary) {
+	m.taskWorkflow, m.taskWorkflowTaskID = workflow, taskID
 	m.servicesPanel.SetWorkflow(workflow)
 	m.syncHelpWorkflow()
 }
@@ -3143,7 +3211,7 @@ func (m *Model) setSelectedReleaseWorkflow() {
 func (m *Model) loadTaskSelectionCmd(taskID string) tea.Cmd {
 	m.taskWorkflowGeneration++
 	m.taskWorkflowPending = true
-	m.setServicesWorkflow(nil)
+	m.setServicesWorkflow("", nil)
 	m.servicesPanel.SetServices("", nil)
 	return tea.Batch(
 		loadServicesCmd(m.mgr, taskID, m.taskWorkflowGeneration, m.operationGeneration),
@@ -3252,6 +3320,16 @@ func (m Model) failureRequest() (string, ai.FailureRequest) {
 	} else if t := m.tasksPanel.SelectedTask(); t != nil {
 		subject = "task " + t.ID
 		request.Operation = logutil.RedactURLUserinfo(subject)
+		if f, ok := m.taskFailures[t.ID]; ok {
+			op := logutil.RedactURLUserinfo(f.op)
+			subject += ": " + op
+			request.Scope, request.Recovered = ai.FailureScopeTask, f.recovered
+			request.Operation, request.Error, request.Output = op, f.err, f.output
+			if w := m.taskWorkflow; w != nil && m.taskWorkflowTaskID == t.ID {
+				request.State = logutil.RedactURLUserinfo(string(w.Current))
+				request.Guidance = logutil.RedactURLUserinfo(workflowGuidance(w))
+			}
+		}
 	}
 	return subject, request
 }

@@ -17,6 +17,33 @@ func TestParseExplanation(t *testing.T) {
 	}
 }
 
+func TestParseTaskExplanation_EmptyStepsOnlyWhenRecovered(t *testing.T) {
+	empty := []byte(`{"cause":"It has succeeded since.","steps":[]}`)
+	if e, err := ParseTaskExplanation(empty, true); err != nil || e.Cause != "It has succeeded since." || len(e.Steps) != 0 {
+		t.Fatalf("recovered explanation = %+v, err = %v", e, err)
+	}
+	if _, err := ParseTaskExplanation(empty, false); !errors.Is(err, ErrInvalidResponse) {
+		t.Fatalf("unrecovered empty steps error = %v, want ErrInvalidResponse", err)
+	}
+	if _, err := ParseExplanation(empty); !errors.Is(err, ErrInvalidResponse) {
+		t.Fatalf("ParseExplanation empty steps error = %v, want ErrInvalidResponse", err)
+	}
+	for _, bad := range []string{`{"cause":"x"}`, `{"cause":"x","steps":null}`, `{"cause":"x","steps":[""]}`, `{"cause":"","steps":[]}`, `{"cause":"x\u001b[2J","steps":[]}`, `{"cause":"x","steps":[],"extra":1}`} {
+		if _, err := ParseTaskExplanation([]byte(bad), true); !errors.Is(err, ErrInvalidResponse) {
+			t.Errorf("ParseTaskExplanation(%s) error = %v, want ErrInvalidResponse", bad, err)
+		}
+	}
+}
+
+func TestExplainInstructionsFor_SelectsByScope(t *testing.T) {
+	if ExplainInstructionsFor(FailureRequest{}) != ExplainInstructions {
+		t.Fatal("an unscoped request must use ExplainInstructions")
+	}
+	if ExplainInstructionsFor(FailureRequest{Scope: FailureScopeTask}) != TaskExplainInstructions || TaskExplainInstructions == ExplainInstructions {
+		t.Fatal("a task request must use TaskExplainInstructions")
+	}
+}
+
 func TestParseWorkflowDraft(t *testing.T) {
 	got, err := ParseWorkflowDraft([]byte(`{"yaml":"workflow:\n  extends: github-flow"}`))
 	if err != nil || got != "workflow:\n  extends: github-flow\n" {

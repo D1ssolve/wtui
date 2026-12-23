@@ -108,6 +108,35 @@ func TestClaude_ParsesAllAssistantResponses(t *testing.T) {
 	})
 }
 
+func TestClaude_ExplainSelectsInstructionsAndParserByScope(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		request ai.FailureRequest
+		output  string
+		want    string
+		other   string
+		ok      bool
+	}{
+		{"recovered task", ai.FailureRequest{Error: privateInput, Scope: ai.FailureScopeTask, Recovered: true}, `{"cause":"ok","steps":[]}`, ai.TaskExplainInstructions, ai.ExplainInstructions, true},
+		{"failed task", ai.FailureRequest{Error: privateInput, Scope: ai.FailureScopeTask}, `{"cause":"ok","steps":[]}`, ai.TaskExplainInstructions, ai.ExplainInstructions, false},
+		{"release", ai.FailureRequest{Error: privateInput}, `{"cause":"ok","steps":["retry"]}`, ai.ExplainInstructions, ai.TaskExplainInstructions, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fakeClaude(t)
+			setFixture(t, "record-prompt", "1")
+			setFixture(t, "output", result(tt.output))
+			_, err := New("", testTimeout).Explain(t.Context(), tt.request)
+			if (err == nil) != tt.ok {
+				t.Fatalf("err = %v, want ok = %t", err, tt.ok)
+			}
+			prompt, err := os.ReadFile(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "prompt"))
+			if err != nil || !strings.HasPrefix(string(prompt), tt.want) || strings.HasPrefix(string(prompt), tt.other) || !strings.HasSuffix(string(prompt), ai.ExplanationSchema) {
+				t.Fatalf("prompt does not start with the expected instructions (err = %v)", err)
+			}
+		})
+	}
+}
+
 func TestClaude_RejectsOutputWithoutLeakingDiagnostics(t *testing.T) {
 	valid := result(`{"cause":"ok","steps":["retry"]}`)
 	for _, tt := range []struct {
@@ -236,6 +265,9 @@ func TestClaudeProcess(t *testing.T) {
 	check(slices.Contains(args, "--model="+model) == (model != ""))
 	promptIndex := slices.Index(args, "--system-prompt")
 	check(promptIndex >= 0 && promptIndex+1 < len(args) && !strings.Contains(strings.Join(args, " "), privateInput))
+	if fixture("record-prompt") == "1" {
+		check(os.WriteFile(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "prompt"), []byte(args[promptIndex+1]), 0600) == nil)
+	}
 	cwd, err := os.Getwd()
 	check(err == nil)
 	entries, err := os.ReadDir(cwd)
