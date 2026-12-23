@@ -17,6 +17,54 @@ type releasePlan struct {
 	TaskIDs     []string
 	Tasks       []domain.ReleaseTaskRef
 	Services    []domain.ReleaseService
+	Skipped     []ReleaseOverrideSkip
+}
+
+// ReleaseOverrideSkip is a task service a release does not integrate: the task
+// override delivers its work into Into, then ThenInto, through task reviews.
+type ReleaseOverrideSkip struct {
+	TaskID   string
+	Service  string
+	Into     string
+	ThenInto string
+}
+
+func (s ReleaseOverrideSkip) String() string {
+	route := s.Into
+	if s.ThenInto != "" {
+		route += " -> " + s.ThenInto
+	}
+	return fmt.Sprintf("%s: delivered by task override (%s)", s.Service, route)
+}
+
+func releaseOverrideSkip(flow *gitflow.ResolvedGitFlow, taskID, service string) (ReleaseOverrideSkip, bool) {
+	if flow == nil {
+		return ReleaseOverrideSkip{}, false
+	}
+	o, ok := flow.TaskOverride(service)
+	return ReleaseOverrideSkip{TaskID: taskID, Service: service, Into: o.Into, ThenInto: o.ThenInto}, ok
+}
+
+// ReleaseOverrideSkips lists the services of the selected tasks that a release
+// skips because a task override delivers them.
+func ReleaseOverrideSkips(ctx context.Context, mgr Manager, taskIDs []string) ([]ReleaseOverrideSkip, error) {
+	var skips []ReleaseOverrideSkip
+	for _, taskID := range taskIDs {
+		flow, err := mgr.TaskFlow(ctx, taskID)
+		if err != nil {
+			return nil, err
+		}
+		services, err := mgr.ListServices(ctx, taskID)
+		if err != nil {
+			return nil, fmt.Errorf("list services for task %s: %w", taskID, err)
+		}
+		for _, svc := range services {
+			if skip, ok := releaseOverrideSkip(flow, taskID, svc.Name); ok {
+				skips = append(skips, skip)
+			}
+		}
+	}
+	return skips, nil
 }
 
 func (m *manager) buildReleasePlan(ctx context.Context, params CreateReleaseParams) (releasePlan, error) {
@@ -44,6 +92,7 @@ func (m *manager) buildReleasePlan(ctx context.Context, params CreateReleasePara
 
 	plannedTasks := make([]domain.ReleaseTaskRef, 0, len(selectedTaskIDs))
 	plannedServices := make([]domain.ReleaseService, 0)
+	var skipped []ReleaseOverrideSkip
 	serviceIndexByName := make(map[string]int)
 	serviceByCommonDir := make(map[string]string)
 
@@ -61,6 +110,10 @@ func (m *manager) buildReleasePlan(ctx context.Context, params CreateReleasePara
 			return releasePlan{}, fmt.Errorf("%w: task %s must be a root %s task", ErrReleaseInvalidTasks, taskID, m.flow.DefaultBranchType)
 		}
 
+		scoped, err := m.forTask(ctx, taskID)
+		if err != nil {
+			return releasePlan{}, fmt.Errorf("release plan: %w", err)
+		}
 		services, err := m.ListServices(ctx, taskID)
 		if err != nil {
 			return releasePlan{}, fmt.Errorf("release plan: list services for task %s: %w", taskID, err)
@@ -74,6 +127,10 @@ func (m *manager) buildReleasePlan(ctx context.Context, params CreateReleasePara
 		}
 
 		for _, svc := range services {
+			if skip, ok := releaseOverrideSkip(scoped.flow, taskID, svc.Name); ok {
+				skipped = append(skipped, skip)
+				continue
+			}
 			taskRef.ServiceNames = append(taskRef.ServiceNames, svc.Name)
 
 			version, err := normalizePlannedServiceVersion(params.ServiceVersions, svc.Name)
@@ -191,6 +248,7 @@ func (m *manager) buildReleasePlan(ctx context.Context, params CreateReleasePara
 		TaskIDs:     append([]string(nil), selectedTaskIDs...),
 		Tasks:       plannedTasks,
 		Services:    plannedServices,
+		Skipped:     skipped,
 	}, nil
 }
 

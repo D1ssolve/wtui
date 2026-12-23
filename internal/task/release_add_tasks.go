@@ -18,6 +18,7 @@ type ReleaseTaskAddPlan struct {
 	ReleaseID string
 	TaskIDs   []string
 	Services  []ReleaseTaskAddService
+	Skipped   []ReleaseOverrideSkip
 	Blockers  []string
 }
 
@@ -106,6 +107,10 @@ func (m *manager) planReleaseTaskAdd(ctx context.Context, request ReleaseTaskAdd
 		if tasks[idx].ParentID != "" || tasks[idx].Phase != string(m.flow.DefaultBranchType) {
 			return ReleaseTaskAddPlan{}, fmt.Errorf("%w: task %s must be a root %s task", ErrReleaseInvalidTasks, id, m.flow.DefaultBranchType)
 		}
+		scoped, err := m.forTask(ctx, id)
+		if err != nil {
+			return ReleaseTaskAddPlan{}, fmt.Errorf("release add tasks: %w", err)
+		}
 		services, err := m.ListServices(ctx, id)
 		if err != nil {
 			return ReleaseTaskAddPlan{}, fmt.Errorf("release add tasks: list services for task %s: %w", id, err)
@@ -115,6 +120,10 @@ func (m *manager) planReleaseTaskAdd(ctx context.Context, request ReleaseTaskAdd
 		}
 		added := false
 		for _, svc := range services {
+			if skip, ok := releaseOverrideSkip(scoped.flow, id, svc.Name); ok {
+				plan.Skipped = append(plan.Skipped, skip)
+				continue
+			}
 			rsIdx := slices.IndexFunc(release.Services, func(rs domain.ReleaseService) bool { return rs.Name == svc.Name })
 			if rsIdx < 0 {
 				return ReleaseTaskAddPlan{}, fmt.Errorf("%w: task %s changes service %s, which release %s does not ship; a prepared release cannot gain services", ErrReleaseInvalidTasks, id, svc.Name, release.ID)

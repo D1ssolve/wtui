@@ -3,6 +3,7 @@ package panels
 import (
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/forge"
+	"github.com/D1ssolve/wtui/internal/task"
 )
 
 type FocusServicesMsg struct{ TaskID string }
@@ -124,4 +125,5 @@ type OpenReleaseRiderMsg struct {
 
 type ReleaseVersionsLoadedMsg struct {
 	Versions map[string]string // serviceName → proposed version
+	Skipped  []task.ReleaseOverrideSkip
 }
