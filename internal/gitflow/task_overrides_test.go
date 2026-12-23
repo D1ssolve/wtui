@@ -2,6 +2,7 @@ package gitflow
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -127,41 +128,97 @@ func TestWithTaskOverrides_Empty_ReturnsOriginal(t *testing.T) {
 	}
 }
 
-func TestWithTaskOverrides_Invalid_ReportsServiceAndReason(t *testing.T) {
-	for _, tc := range []struct {
-		name, service, into, then string
-		bt                        BranchType
-	}{
+type overrideProbe struct {
+	name, service, into, then string
+	bt                        BranchType
+}
+
+var overrideRejections = []struct {
+	wantErr error
+	probes  []overrideProbe
+}{
+	{ErrTaskOverrideEmptyService, []overrideProbe{
 		{"empty service", "", "x", "", "feature"},
 		{"blank service", "  ", "x", "", "feature"},
+	}},
+	{ErrTaskOverrideEmptyInto, []overrideProbe{
 		{"empty into", overrideService, "", "", "feature"},
 		{"blank into", overrideService, " \t", "x", "feature"},
+	}},
+	{ErrTaskOverrideSameTarget, []overrideProbe{
 		{"then_into equals into", overrideService, "x", "x", "feature"},
 		{"alias collision", overrideService, " master ", " production ", "feature"},
+	}},
+	{ErrTaskOverrideMissingType, []overrideProbe{
 		{"missing type", overrideService, "x", "", ""},
+	}},
+	{ErrTaskOverrideUnknownType, []overrideProbe{
 		{"unknown type", overrideService, "x", "", "nope"},
 		{"reserved release", overrideService, "x", "", "release"},
+	}},
+	{ErrTaskOverrideMultiTarget, []overrideProbe{
 		{"multi-target review", overrideService, "x", "", "multi"},
+	}},
+	{ErrTaskOverrideMachine, []overrideProbe{
 		{"machine base", overrideService, "x", "", "machine"},
+	}},
+	{ErrTaskOverrideInvalidClose, []overrideProbe{
+		{"invalid close steps", overrideService, "x", "", "invalid"},
+	}},
+	{ErrTaskOverrideRemovesSource, []overrideProbe{
 		{"remove_source_branch with follow-up", overrideService, "x", "y", "remove"},
+	}},
+}
+
+func TestTaskOverride_RejectionRows_CoverEachSentinelOnce(t *testing.T) {
+	counts := make(map[error]int)
+	for _, tc := range overrideRejections {
+		if len(tc.probes) == 0 {
+			t.Errorf("no inputs for %v", tc.wantErr)
+		}
+		counts[tc.wantErr]++
+	}
+	for _, sentinel := range []error{
+		ErrTaskOverrideEmptyService, ErrTaskOverrideEmptyInto, ErrTaskOverrideSameTarget,
+		ErrTaskOverrideMissingType, ErrTaskOverrideUnknownType, ErrTaskOverrideMultiTarget,
+		ErrTaskOverrideMachine, ErrTaskOverrideInvalidClose, ErrTaskOverrideRemovesSource,
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := overrideFlow(t, `  task_types:
+		if counts[sentinel] != 1 {
+			t.Errorf("%v: got %d rows, want one", sentinel, counts[sentinel])
+		}
+	}
+}
+
+func TestWithTaskOverrides_Invalid_ReportsServiceAndReason(t *testing.T) {
+	for _, tc := range overrideRejections {
+		for _, input := range tc.probes {
+			t.Run(input.name, func(t *testing.T) {
+				f := overrideFlow(t, `  task_types:
     multi: {prefixes: [multi/], from: production, close: [{review: {into: [production, integration]}}]}
     remove: {prefixes: [remove/], from: integration, close: [{review: {into: integration}}], mr: {remove_source_branch: true}}
 `)
-			f.BranchTypes["machine"] = BranchTypeRule{Machine: &Machine{}}
-			types := map[string]BranchType{}
-			if tc.bt != "" {
-				types[tc.service] = tc.bt
-			}
-			_, err := f.WithTaskOverrides(map[string]TaskServiceOverride{tc.service: {tc.into, tc.then}}, types)
-			prefix := "task override " + tc.service + ":"
-			if err == nil || !strings.HasPrefix(err.Error(), prefix) || strings.TrimSpace(err.Error()[len(prefix):]) == "" {
-				t.Fatalf("got %v, want %q followed by a non-blank reason", err, prefix)
-			}
-			t.Log(err)
-		})
+				f.BranchTypes["machine"] = BranchTypeRule{Machine: &Machine{}}
+				f.BranchTypes["invalid"] = BranchTypeRule{Close: []Step{{Kind: StepPipeline}, {Kind: StepTag}}}
+				types := map[string]BranchType{}
+				if input.bt != "" {
+					types[input.service] = input.bt
+				}
+				_, err := f.WithTaskOverrides(map[string]TaskServiceOverride{input.service: {input.into, input.then}}, types)
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("got %v, want errors.Is(err, %v)", err, tc.wantErr)
+				}
+				for _, other := range overrideRejections {
+					if other.wantErr != tc.wantErr && errors.Is(err, other.wantErr) {
+						t.Errorf("error also matches %v", other.wantErr)
+					}
+				}
+				prefix := "task override " + input.service + ": "
+				if !strings.HasPrefix(err.Error(), prefix) || strings.TrimSpace(err.Error()[len(prefix):]) == "" {
+					t.Fatalf("got %v, want %q followed by a non-blank reason", err, prefix)
+				}
+				t.Log(err)
+			})
+		}
 	}
 }
 

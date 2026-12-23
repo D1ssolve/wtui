@@ -1,10 +1,24 @@
 package gitflow
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
+)
+
+// WithTaskOverrides wraps these errors with the service name and diagnostic context.
+var (
+	ErrTaskOverrideEmptyService  = errors.New("service name cannot be empty")
+	ErrTaskOverrideEmptyInto     = errors.New("into is required")
+	ErrTaskOverrideSameTarget    = errors.New("then_into must differ from into")
+	ErrTaskOverrideMissingType   = errors.New("missing task type")
+	ErrTaskOverrideUnknownType   = errors.New("unknown task type")
+	ErrTaskOverrideMultiTarget   = errors.New("multi-target rules cannot be overridden")
+	ErrTaskOverrideMachine       = errors.New("task types with a machine cannot be overridden")
+	ErrTaskOverrideInvalidClose  = errors.New("invalid close steps")
+	ErrTaskOverrideRemovesSource = errors.New("mr.remove_source_branch")
 )
 
 // TaskServiceOverride redirects one service's review for a single task.
@@ -32,23 +46,22 @@ func (f *ResolvedGitFlow) WithTaskOverrides(overrides map[string]TaskServiceOver
 	}
 	layer.taskOverridden = make(map[string]TaskServiceOverride, len(overrides))
 	for _, service := range slices.Sorted(maps.Keys(overrides)) {
-		path := "task override " + service
 		if strings.TrimSpace(service) == "" {
-			return nil, fmt.Errorf("%s: service name cannot be empty", path)
+			return nil, fmt.Errorf("task override %s: %w", service, ErrTaskOverrideEmptyService)
 		}
 		bt, ok := types[service]
 		if !ok {
-			return nil, fmt.Errorf("%s: missing task type", path)
+			return nil, fmt.Errorf("task override %s: %w", service, ErrTaskOverrideMissingType)
 		}
 		if _, exists := f.BranchTypes[bt]; !exists || bt == BranchTypeRelease {
-			return nil, fmt.Errorf("%s: unknown task type %q", path, bt)
+			return nil, fmt.Errorf("task override %s: %w %q", service, ErrTaskOverrideUnknownType, bt)
 		}
 		override := overrides[service]
 		override.Into = f.taskTarget(override.Into)
 		override.ThenInto = f.taskTarget(override.ThenInto)
-		rule, err := override.apply(path, f.RuleFor(service, bt))
+		rule, err := override.apply(f.RuleFor(service, bt))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("task override %s: %w", service, err)
 		}
 		if layer.serviceRules[service] == nil {
 			layer.serviceRules[service] = make(map[BranchType]BranchTypeRule)
@@ -70,16 +83,16 @@ func (f *ResolvedGitFlow) taskTarget(value string) string {
 	return value
 }
 
-func (o TaskServiceOverride) apply(path string, base BranchTypeRule) (BranchTypeRule, error) {
+func (o TaskServiceOverride) apply(base BranchTypeRule) (BranchTypeRule, error) {
 	switch {
 	case o.Into == "":
-		return BranchTypeRule{}, fmt.Errorf("%s: into is required", path)
+		return BranchTypeRule{}, ErrTaskOverrideEmptyInto
 	case o.ThenInto == o.Into:
-		return BranchTypeRule{}, fmt.Errorf("%s: then_into must differ from into", path)
+		return BranchTypeRule{}, ErrTaskOverrideSameTarget
 	case len(base.ReviewTargets) > 1:
-		return BranchTypeRule{}, fmt.Errorf("%s: multi-target rules cannot be overridden", path)
+		return BranchTypeRule{}, ErrTaskOverrideMultiTarget
 	case base.Machine != nil:
-		return BranchTypeRule{}, fmt.Errorf("%s: task types with a machine cannot be overridden", path)
+		return BranchTypeRule{}, ErrTaskOverrideMachine
 	}
 
 	// Copy only the inputs: applyCloseSteps derives all close fields afresh.
@@ -99,12 +112,12 @@ func (o TaskServiceOverride) apply(path string, base BranchTypeRule) (BranchType
 	} else {
 		rule.Close = append([]Step{review}, rule.Close...)
 	}
-	if err := applyCloseSteps(path, &rule); err != nil {
-		return BranchTypeRule{}, err
+	if err := applyCloseSteps("close", &rule); err != nil {
+		return BranchTypeRule{}, fmt.Errorf("%w: %w", ErrTaskOverrideInvalidClose, err)
 	}
 	rule.FollowUpInto = o.ThenInto
 	if reason := SourceNeededAfterReview(rule); rule.MR.RemoveSourceBranch && reason != "" {
-		return BranchTypeRule{}, fmt.Errorf("%s: mr.remove_source_branch: %s", path, reason)
+		return BranchTypeRule{}, fmt.Errorf("%w: %s", ErrTaskOverrideRemovesSource, reason)
 	}
 	return rule, nil
 }
