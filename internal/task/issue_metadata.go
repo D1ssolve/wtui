@@ -23,6 +23,8 @@ var ErrTaskMetadataCorrupt = errors.New("task metadata is corrupt")
 type taskMetadata struct {
 	Issue    *domain.Issue                          `json:"issue"`
 	Services map[string]gitflow.TaskServiceOverride `json:"services,omitempty"`
+	// TrackerDelivery identifies the merged MRs already reported as mr_merged.
+	TrackerDelivery string `json:"tracker_delivery,omitempty"`
 }
 
 // readTaskMetadata returns the zero value for a missing file.

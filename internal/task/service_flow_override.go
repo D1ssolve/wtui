@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,7 +42,7 @@ func (m *manager) forTaskWithRetry(ctx context.Context, taskID string, retry *Ta
 		dir := m.taskDir(taskID)
 		for _, file := range []string{taskMetadataFileName, pendingCleanupFile} {
 			if _, err := os.Lstat(filepath.Join(dir, file)); !errors.Is(err, os.ErrNotExist) {
-				return nil, ErrTaskCleanupBlocked
+				return nil, changedCleanupEntry(filepath.Join(dir, file))
 			}
 		}
 	}
@@ -54,7 +55,7 @@ func (m *manager) forTaskWithRetry(ctx context.Context, taskID string, retry *Ta
 	}
 	if len(overrides) == 0 {
 		if len(services) != 0 {
-			return nil, ErrTaskCleanupBlocked
+			return nil, changedCleanupEntry(services[0].WorktreePath)
 		}
 		overrides = retry.overrides
 	}
@@ -69,18 +70,26 @@ func (m *manager) forTaskWithRetry(ctx context.Context, taskID string, retry *Ta
 	for _, svc := range services {
 		types[svc.Name] = gitflow.DetectBranchType(svc.Branch, m.flow)
 	}
+	layer := overrides
 	if retry == nil {
-		// A partial cleanup can leave metadata for removed worktrees. Never
-		// ignore a live directory just because Git failed to inspect it.
+		// A partial cleanup can leave metadata for removed worktrees. An
+		// existing entry that is not a worktree keeps its override, so the
+		// cleanup plan reports it as an orphan instead of ignoring it.
+		layer = maps.Clone(overrides)
 		for name := range overrides {
 			if _, found := types[name]; !found && filepath.IsLocal(name) && filepath.Base(name) == name {
-				if _, err := os.Lstat(filepath.Join(m.taskDir(taskID), name)); errors.Is(err, os.ErrNotExist) {
+				_, err := os.Lstat(filepath.Join(m.taskDir(taskID), name))
+				switch {
+				case errors.Is(err, os.ErrNotExist):
 					delete(overrides, name)
+					delete(layer, name)
+				case err == nil:
+					delete(layer, name)
 				}
 			}
 		}
 	}
-	flow, err := m.flow.WithTaskOverrides(overrides, types)
+	flow, err := m.flow.WithTaskOverrides(layer, types)
 	if err != nil {
 		return nil, wrap(err)
 	}

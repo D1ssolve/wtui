@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/D1ssolve/wtui/internal/config"
@@ -44,6 +45,28 @@ func (m *manager) trackerDeliveryReady(ctx context.Context, taskID string, issue
 		}
 	}
 	return ready, ""
+}
+
+// syncTrackerDelivery reports mr_merged once per delivered set of task heads,
+// so a re-run of M after delivery does not repeat the transition.
+func (m *manager) syncTrackerDelivery(ctx context.Context, taskID string, issue *domain.Issue, delivery []string) string {
+	if m.tracker == nil || issue == nil || issue.Provider != domain.IssueJira {
+		return ""
+	}
+	if len(delivery) == 0 {
+		m.syncTracker(ctx, issue, onMRMerged, nil, nil)
+		return ""
+	}
+	key := strings.Join(slices.Sorted(slices.Values(delivery)), ",")
+	dir := m.taskDir(taskID)
+	if metadata, err := readTaskMetadata(dir); err == nil && metadata.TrackerDelivery == key {
+		return ""
+	}
+	m.syncTracker(ctx, issue, onMRMerged, nil, nil)
+	if err := updateTaskMetadata(dir, func(metadata *taskMetadata) { metadata.TrackerDelivery = key }); err != nil {
+		return "[tracker] " + issue.Key + ": mr_merged sent but not recorded: " + err.Error() + "; the next M moves the issue again"
+	}
+	return ""
 }
 
 func (m *manager) ListTrackerIssues(ctx context.Context, query string) ([]tracker.Issue, error) {

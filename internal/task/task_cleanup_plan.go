@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -253,6 +254,15 @@ func (m *manager) buildTaskCleanupPlan(ctx context.Context, request TaskCleanupR
 		}
 		slices.SortFunc(services, func(a, b domain.Service) int { return strings.Compare(a.Name, b.Name) })
 	}
+	for _, name := range slices.Sorted(maps.Keys(m.taskOverrides)) {
+		if !filepath.IsLocal(name) || filepath.Base(name) != name || slices.ContainsFunc(services, func(s domain.Service) bool { return s.Name == name }) {
+			continue
+		}
+		path := filepath.Join(m.taskDir(request.TaskID), name)
+		if _, err := os.Lstat(path); err == nil {
+			plan.block("service %s worktree %s is not a git worktree; restore the worktree or move its files out, then refresh", name, path)
+		}
+	}
 	if len(services) == 0 {
 		taskDir := m.taskDir(request.TaskID)
 		_, statErr := os.Stat(taskDir)
@@ -413,18 +423,30 @@ func (m *manager) buildTaskCleanupPlan(ctx context.Context, request TaskCleanupR
 		}
 		var targets []releaseCleanupTarget
 		if closeRule.CloseStrategy == gitflow.CloseStrategyReviewRequest {
+			// A follow-up source deleted after delivery proves nothing; the
+			// delivered anchor in then_into below is the proof instead.
+			intoDeleted := false
+			if overridden && closeRule.FollowUpInto != "" && len(refs) == 1 {
+				sha, err := m.git.RemoteRefSHA(ctx, svc.RepoPath, refs[0])
+				if err != nil {
+					return plan, err
+				}
+				intoDeleted = sha == ""
+			}
 			// Review targets prove independently: live source ancestry when
 			// present, otherwise authoritative merged-MR evidence per target.
-			targets, err = m.resolveReviewCleanupTargets(ctx, &plan, repoService, refs, targetBranches, sourceSHA, "task branch "+svc.Branch)
-			if err != nil {
-				return plan, err
+			if !intoDeleted {
+				targets, err = m.resolveReviewCleanupTargets(ctx, &plan, repoService, refs, targetBranches, sourceSHA, "task branch "+svc.Branch)
+				if err != nil {
+					return plan, err
+				}
 			}
 			// Multi-target proofs carry the integrated identity per target;
 			// only a single-target proof also fills the service-level field.
 			if len(targets) == 1 {
 				integratedSHA = targets[0].integratedSHA
 			}
-			if overridden && len(targets) == 1 {
+			if overridden && (len(targets) == 1 || intoDeleted) {
 				anchor := integratedSHA
 				if anchor == "" {
 					anchor = sourceSHA
@@ -435,7 +457,10 @@ func (m *manager) buildTaskCleanupPlan(ctx context.Context, request TaskCleanupR
 				if removed && !local {
 					for _, proof := range retry.proofs {
 						if proof.Service == svc.Name && proof.SourceSHA == sourceSHA && proof.IntegratedSHA != "" {
-							anchor, integratedSHA, targets[0].integratedSHA = proof.IntegratedSHA, proof.IntegratedSHA, proof.IntegratedSHA
+							anchor, integratedSHA = proof.IntegratedSHA, proof.IntegratedSHA
+							if !intoDeleted {
+								targets[0].integratedSHA = proof.IntegratedSHA
+							}
 						}
 					}
 				}
@@ -451,7 +476,9 @@ func (m *manager) buildTaskCleanupPlan(ctx context.Context, request TaskCleanupR
 						plan.block("service %s: %s", svc.Name, blocker)
 						continue
 					}
-					if verified != anchor {
+					if verified != anchor && intoDeleted {
+						anchor, integratedSHA = verified, verified
+					} else if verified != anchor {
 						contained, err := m.git.IsAncestor(ctx, svc.RepoPath, verified, targets[0].plannedSHA)
 						if err != nil {
 							return plan, err

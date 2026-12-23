@@ -30,6 +30,12 @@ type TaskCleanupExecutionSelection struct {
 	Force bool
 }
 
+// changedCleanupEntry rejects a forced retry whose approval no longer
+// describes the task directory.
+func changedCleanupEntry(path string) error {
+	return fmt.Errorf("%w: new or replaced cleanup entry %s; open cleanup again to review a fresh plan", ErrTaskCleanupBlocked, path)
+}
+
 // ExecuteTaskCleanup revalidates an approved task cleanup plan and executes
 // its local steps in safety order: worktrees first, then the task directory
 // only when empty. Local branches are deleted only when unchanged and guarded
@@ -85,7 +91,7 @@ func (m *manager) ExecuteTaskCleanup(ctx context.Context, plan TaskCleanupPlan, 
 			for path, info := range current {
 				before := initial[path]
 				if before == nil || !os.SameFile(before, info) {
-					return result, fmt.Errorf("%w: new or replaced cleanup entry %s", ErrTaskCleanupBlocked, path)
+					return result, changedCleanupEntry(path)
 				}
 			}
 		}

@@ -41,6 +41,8 @@ type TaskMergeResult struct {
 	Skipped []string
 	Steps   []string
 	Errs    map[string]error
+
+	delivery []string // service@task-head per merged service, for tracker idempotence
 }
 
 func (m *manager) InspectTaskMerge(ctx context.Context, taskID string) (TaskMergeInspection, error) {
@@ -155,9 +157,11 @@ func (m *manager) mergeTaskMRs(ctx context.Context, taskID, serviceName string, 
 	}
 	if err == nil && serviceName == "" && len(result.Merged) > 0 && len(result.Skipped)+len(result.Queued)+len(result.Errs) == 0 && m.tracker != nil {
 		issue := m.taskIssue(ctx, m.taskDir(taskID))
-		if ready, warning := m.trackerDeliveryReady(ctx, taskID, issue); ready {
-			m.syncTracker(ctx, issue, onMRMerged, nil, nil)
-		} else if warning != "" {
+		ready, warning := m.trackerDeliveryReady(ctx, taskID, issue)
+		if ready {
+			warning = m.syncTrackerDelivery(ctx, taskID, issue, result.delivery)
+		}
+		if warning != "" {
 			result.Steps = append(result.Steps, warning)
 		}
 	}
@@ -321,6 +325,18 @@ func (m *manager) mergeTaskReviews(ctx context.Context, taskID, serviceName stri
 		finish(": merged")
 	}
 
+	if serviceName == "" && m.tracker != nil {
+		for _, name := range result.Merged {
+			svc := services[name]
+			head, err := m.git.ResolveRef(ctx, svc.RepoPath, "refs/heads/"+svc.Branch)
+			if err != nil || head == "" {
+				// Without an identity every run reports, as before.
+				result.delivery = nil
+				break
+			}
+			result.delivery = append(result.delivery, name+"@"+head)
+		}
+	}
 	if !matched {
 		return result, errors.New("selected MR no longer exists; inspect again")
 	}
