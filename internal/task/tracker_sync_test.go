@@ -13,8 +13,10 @@ import (
 )
 
 type fakeTracker struct {
-	calls []string
-	err   error
+	calls  []string
+	err    error
+	status string // status reported by GetIssue
+	getErr error
 }
 
 func (f *fakeTracker) ListIssues(context.Context, string, int) ([]tracker.Issue, error) {
@@ -22,7 +24,7 @@ func (f *fakeTracker) ListIssues(context.Context, string, int) ([]tracker.Issue,
 }
 
 func (f *fakeTracker) GetIssue(context.Context, string) (tracker.IssueDetail, error) {
-	return tracker.IssueDetail{}, nil
+	return tracker.IssueDetail{Issue: tracker.Issue{Status: f.status}}, f.getErr
 }
 
 func (f *fakeTracker) Transition(_ context.Context, key, status string) error {

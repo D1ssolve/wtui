@@ -51,7 +51,9 @@ func (m *manager) trackerDeliveryReady(ctx context.Context, taskID string, issue
 // syncTrackerDelivery reports mr_merged once per delivered set of task heads,
 // so a re-run of M after delivery does not repeat the transition. The delivery
 // is recorded only after the tracker accepted it; a failure is returned as a
-// warning and the next M tries again.
+// warning and the next M tries again, unless the issue already sits in the
+// target status: the tracker offers no transition to it, so a retry could
+// never succeed.
 func (m *manager) syncTrackerDelivery(ctx context.Context, taskID string, issue *domain.Issue, delivery []string) string {
 	if m.tracker == nil || issue == nil || issue.Provider != domain.IssueJira {
 		return ""
@@ -59,19 +61,27 @@ func (m *manager) syncTrackerDelivery(ctx context.Context, taskID string, issue 
 	failed := func(err error) string {
 		return "[tracker] " + issue.Key + ": mr_merged failed: " + err.Error() + "; press M again to retry the tracker update"
 	}
-	if len(delivery) == 0 {
-		if err := m.syncTracker(ctx, issue, onMRMerged, nil, nil); err != nil {
-			return failed(err)
+	// reported is empty when the tracker holds the delivery, else the warning.
+	reported := func() string {
+		err := m.syncTracker(ctx, issue, onMRMerged, nil, nil)
+		if err == nil {
+			return ""
 		}
-		return ""
+		if detail, getErr := m.tracker.GetIssue(ctx, issue.Key); getErr == nil && strings.EqualFold(detail.Status, onMRMerged(m.cfg.Tracker.Transitions)) {
+			return ""
+		}
+		return failed(err)
+	}
+	if len(delivery) == 0 {
+		return reported()
 	}
 	key := strings.Join(slices.Sorted(slices.Values(delivery)), ",")
 	dir := m.taskDir(taskID)
 	if metadata, err := readTaskMetadata(dir); err == nil && metadata.TrackerDelivery == key {
 		return ""
 	}
-	if err := m.syncTracker(ctx, issue, onMRMerged, nil, nil); err != nil {
-		return failed(err)
+	if warning := reported(); warning != "" {
+		return warning
 	}
 	if err := updateTaskMetadata(dir, func(metadata *taskMetadata) { metadata.TrackerDelivery = key }); err != nil {
 		return "[tracker] " + issue.Key + ": mr_merged sent but not recorded: " + err.Error() + "; the next M moves the issue again"

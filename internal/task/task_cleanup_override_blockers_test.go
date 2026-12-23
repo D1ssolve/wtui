@@ -256,6 +256,7 @@ func TestTrackerDeliveryRetriedAfterFailure(t *testing.T) {
 	}
 
 	f.tracker.err = errors.New("jira unavailable")
+	f.tracker.status = "In Review"
 	for run := range 2 {
 		r := f.merge()
 		if !slices.Equal(r.Merged, []string{"api"}) || r.TrackerWarning == "" || recorded() != "" || len(f.tracker.calls) != run+1 {
@@ -269,6 +270,40 @@ func TestTrackerDeliveryRetriedAfterFailure(t *testing.T) {
 	}
 	if r := f.merge(); r.TrackerWarning != "" || len(f.tracker.calls) != 3 {
 		t.Fatalf("after delivery: warning=%q tracker=%q", r.TrackerWarning, f.tracker.calls)
+	}
+}
+
+// A failed transition on an issue that already sits in the target status
+// (the call landed before a timeout, or the user moved it) is a delivery: the
+// tracker offers no transition to the status it is already in, so retrying
+// could never succeed. When the status cannot be read, the failure still warns.
+func TestTrackerDeliveryAlreadyAtTarget(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		status    string
+		getErr    error
+		warn      bool
+		wantCalls int
+	}{
+		{"landed", "delivered", nil, false, 1},
+		{"statusUnreadable", "Delivered", errors.New("jira unavailable"), true, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChain(t, true)
+			f.add(1, chainSource, chainTarget, f.head, "open", "")
+			f.tracker.err = errors.New("no transition to Delivered")
+			f.tracker.status, f.tracker.getErr = tc.status, tc.getErr
+			for run := range 2 {
+				r := f.merge()
+				if !slices.Equal(r.Merged, []string{"api"}) || (r.TrackerWarning != "") != tc.warn {
+					t.Fatalf("run %d: merged=%v warning=%q", run, r.Merged, r.TrackerWarning)
+				}
+			}
+			metadata, err := readTaskMetadata(f.m.taskDir(chainID))
+			if err != nil || (metadata.TrackerDelivery != "") == tc.warn || len(f.tracker.calls) != tc.wantCalls {
+				t.Fatalf("recorded=%q err=%v tracker=%q", metadata.TrackerDelivery, err, f.tracker.calls)
+			}
+		})
 	}
 }
 
