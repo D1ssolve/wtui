@@ -2,6 +2,7 @@ package task
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -9,6 +10,252 @@ import (
 	"github.com/D1ssolve/wtui/internal/forge"
 	"github.com/D1ssolve/wtui/internal/gitflow"
 )
+
+// serviceDelivered returns an anchor only once the primary review is proven.
+// A pending follow-up keeps that anchor, never the moving tip of its source.
+func (m *manager) serviceDelivered(ctx context.Context, svc domain.Service, rule gitflow.BranchTypeRule) (delivered bool, anchor string, blocker string, err error) {
+	if len(rule.ReviewTargets) != 1 {
+		return false, "", "", ErrNoMergeTargets
+	}
+	source, target := rule.ReviewTargets[0], rule.FollowUpInto
+	if err := m.git.Fetch(ctx, svc.RepoPath); err != nil {
+		return false, "", "", err
+	}
+	head, err := m.git.ResolveRef(ctx, svc.RepoPath, "refs/heads/"+svc.Branch)
+	if err != nil {
+		return false, "", "", err
+	}
+	if head == "" {
+		return false, "", "", errors.New("missing task branch head")
+	}
+	if target != "" {
+		exists, err := m.git.RemoteBranchExists(ctx, svc.RepoPath, source)
+		if err != nil {
+			return false, "", "", err
+		}
+		if !exists {
+			// The owning task may have deleted the branch after delivery.
+			done, err := m.anchorContained(ctx, svc, head, target)
+			if err != nil {
+				return false, "", "", err
+			}
+			if done {
+				return true, head, "", nil
+			}
+			return false, "", fmt.Sprintf("follow-up source %s no longer exists on %s; merge the work into %s manually, then refresh", source, m.cfg.ServiceRemote(), target), nil
+		}
+	}
+	contained, err := m.git.IsAncestor(ctx, svc.RepoPath, head, m.cfg.ServiceRemote().Tracking(source))
+	if err != nil {
+		return false, "", "", err
+	}
+	// A numbered primary merge is stronger evidence than ancestry: the
+	// release might contain the task head but not the merge resolution.
+	if !contained || (target != "" && len(m.forgeClients) > 0) {
+		client, repo, err := m.serviceForgeTarget(ctx, svc)
+		if err != nil {
+			return false, "", "", err
+		}
+		history, ok := client.(forge.HistoryClient)
+		if !ok {
+			return false, "", "", errors.New("forge does not support MR history")
+		}
+		rows, err := history.MRHistory(ctx, svc.Branch, repo)
+		if err != nil {
+			return false, "", "", err
+		}
+		state, sha, err := m.classifyReview(ctx, svc, source, repo, client, rows)
+		if err != nil {
+			return false, "", "", err
+		}
+		if state == reviewCloseVerified {
+			anchor = sha
+		}
+	}
+	if anchor == "" {
+		if !contained {
+			return false, "", "", nil
+		}
+		anchor = head
+	}
+	if target == "" {
+		return true, anchor, "", nil
+	}
+	done, err := m.anchorContained(ctx, svc, anchor, target)
+	return done, anchor, "", err
+}
+
+// A deleted ref can survive fetch in the tracking namespace.
+func (m *manager) anchorContained(ctx context.Context, svc domain.Service, anchor, target string) (bool, error) {
+	exists, err := m.git.RemoteBranchExists(ctx, svc.RepoPath, target)
+	if err != nil {
+		return false, err
+	}
+	if !exists {
+		return false, fmt.Errorf("%w: %s", ErrRemoteBranchNotFound, target)
+	}
+	return m.git.IsAncestor(ctx, svc.RepoPath, anchor, m.cfg.ServiceRemote().Tracking(target))
+}
+
+func (m *manager) inspectOverride(ctx context.Context, svc domain.Service, rule gitflow.BranchTypeRule, pins map[taskTrainKey]taskTrainPin) ServiceMergeInspection {
+	item := ServiceMergeInspection{ServiceName: svc.Name}
+	source := rule.ReviewTargets[0]
+	var followPin *taskTrainPin
+	for _, pin := range pins {
+		if pin.Service != svc.Name {
+			continue
+		}
+		if pin.Target == rule.FollowUpInto && pin.Source == source {
+			followPin = &pin
+			continue
+		}
+		primary := m.inspectPinnedTaskTrain(ctx, svc, pin)
+		if primary.Status != "merged" || rule.FollowUpInto == "" {
+			return primary
+		}
+	}
+	done, anchor, blocker, err := m.serviceDelivered(ctx, svc, rule)
+	if followPin != nil && err == nil && blocker == "" {
+		// The source is a remote hotfix, not a local task worktree.
+		// Verify the recorded number and head even if a replacement MR
+		// has since delivered the anchor.
+		pin := *followPin
+		client, repo, e := m.serviceForgeTarget(ctx, svc)
+		if e == nil && (repo != pin.Repo || client.Provider() != forge.ForgeProviderGitLab) {
+			e = errors.New("recorded follow-up repository changed")
+		}
+		if e == nil {
+			item.MR, e = client.MRReadinessByNumber(ctx, pin.Number, repo, svc.WorktreePath)
+		}
+		if e == nil && item.MR.Number == pin.Number && item.MR.HeadSHA == pin.Head && item.MR.SourceBranch == pin.Source && item.MR.TargetBranch == pin.Target && openMRState(item.MR.State) {
+			item.followUp = &FollowUpPlan{Source: pin.Source, Target: pin.Target}
+			item.Status, item.NextAction = "waiting", "check the recorded merge train; refresh"
+			return item
+		}
+		if e == nil {
+			e = validateMergedTaskMRIdentity(item.MR, pin.Source, forge.MRReadiness{Number: pin.Number, HeadSHA: pin.Head, TargetBranch: pin.Target})
+		}
+		if e == nil {
+			e = m.verifyMergedTaskMRContained(ctx, svc, item.MR.MergedSHA, pin.Target)
+		}
+		if e != nil {
+			return failedWorkflowInspection(item, e, "inspect the recorded train in forge")
+		}
+		if !done {
+			err = followUpNotContained(pin.Number, pin.Target, anchor)
+		}
+	}
+	switch {
+	case err != nil:
+		return failedWorkflowInspection(item, err, "inspect task delivery in forge; refresh")
+	case blocker != "":
+		item.Status, item.Blockers = "blocked", []string{blocker}
+		item.NextAction = "merge the work into " + rule.FollowUpInto + " manually, then refresh"
+	case done:
+		item.Status = "merged"
+	case anchor == "":
+		item = m.inspectWorkflowReviewMR(ctx, svc, source)
+		if item.Status == "merged" && rule.FollowUpInto != "" {
+			return failedWorkflowInspection(item, errors.New("primary review changed during inspection"), "refresh to verify the follow-up")
+		}
+	default:
+		leg := FollowUpPlan{Source: source, Target: rule.FollowUpInto}
+		item, err = m.inspectFollowUp(ctx, svc, leg, anchor)
+		if err != nil {
+			item.Status, item.Blockers = "failed", []string{err.Error()}
+			item.NextAction = "check the follow-up MR in forge; refresh"
+		}
+	}
+	return item
+}
+
+func (m *manager) inspectFollowUp(ctx context.Context, svc domain.Service, leg FollowUpPlan, anchor string) (ServiceMergeInspection, error) {
+	item := ServiceMergeInspection{ServiceName: svc.Name, followUp: &leg, anchor: anchor, Status: "no_mr"}
+	client, repo, err := m.serviceForgeTarget(ctx, svc)
+	if err != nil {
+		return item, err
+	}
+	history, ok := client.(forge.HistoryClient)
+	if !ok {
+		return item, errors.New("forge does not support MR history")
+	}
+	rows, err := history.MRHistory(ctx, leg.Source, repo)
+	if err != nil {
+		return item, err
+	}
+	active, _ := matchTargetMRs(rows, leg.Source, leg.Target)
+	var merged int
+	for _, row := range active {
+		if !openMRState(row.State) && !mergedMRState(row.State) {
+			continue
+		}
+		mr, err := client.MRReadinessByNumber(ctx, row.Number, repo, svc.WorktreePath)
+		if err != nil {
+			return item, err
+		}
+		if row.Number <= 0 || mr.Number != row.Number || mr.SourceBranch == "" || mr.TargetBranch == "" || mr.HeadSHA == "" || reviewMRDriftBlocker(mr, leg.Source, leg.Target) != "" {
+			return item, fmt.Errorf("follow-up MR !%d identity changed; expected %s -> %s", row.Number, leg.Source, leg.Target)
+		}
+		if mergedMRState(mr.State) {
+			contains, err := m.git.IsAncestor(ctx, svc.RepoPath, anchor, mr.HeadSHA)
+			if err != nil {
+				return item, err
+			}
+			if contains {
+				merged = mr.Number
+			}
+			continue
+		}
+		if !openMRState(mr.State) || !openMRState(row.State) {
+			return item, fmt.Errorf("follow-up MR !%d state changed; refresh", row.Number)
+		}
+		if item.MR.Number != 0 {
+			return item, fmt.Errorf("several open MRs from %s into %s; close the extras", leg.Source, leg.Target)
+		}
+		if mr.URL == "" {
+			mr.URL = row.URL
+		}
+		item.MR = mr
+	}
+	if merged != 0 {
+		return item, followUpNotContained(merged, leg.Target, anchor)
+	}
+	if item.MR.Number == 0 {
+		return item, nil
+	}
+	if err := m.checkFollowUpHead(ctx, svc, leg, item.MR); err != nil {
+		return item, err
+	}
+	item.Blockers, item.NextAction = item.MR.Blockers, item.MR.NextAction
+	switch {
+	case item.MR.Ready && len(item.Blockers) == 0:
+		item.Status = "ready"
+	case len(item.Blockers) == 0 || waitingBlockers(item.Blockers):
+		item.Status = "waiting"
+	default:
+		item.Status = "blocked"
+	}
+	return item, nil
+}
+
+func followUpNotContained(number int, target, anchor string) error {
+	return fmt.Errorf("follow-up MR !%d merged but %s does not contain %.7s; refresh after fetch", number, target, anchor)
+}
+
+func (m *manager) checkFollowUpHead(ctx context.Context, svc domain.Service, leg FollowUpPlan, mr forge.MRReadiness) error {
+	tip, err := m.git.ResolveRef(ctx, svc.RepoPath, m.cfg.ServiceRemote().Tracking(leg.Source))
+	if err != nil {
+		return err
+	}
+	live, err := m.git.RemoteRefSHA(ctx, svc.RepoPath, "refs/heads/"+leg.Source)
+	if err != nil {
+		return err
+	}
+	if tip == "" || live != tip || tip != mr.HeadSHA || mr.SourceBranch != leg.Source || mr.TargetBranch != leg.Target {
+		return fmt.Errorf("follow-up MR !%d does not match %s at %.7s -> %s", mr.Number, leg.Source, tip, leg.Target)
+	}
+	return nil
+}
 
 // inspectWorkflowReviewMR mirrors the readiness classification in mr_merge.go,
 // limited to review_request services so workflow guidance never touches the

@@ -24,6 +24,8 @@ type MRSelection struct {
 }
 
 type ServiceMergeInspection struct {
+	followUp    *FollowUpPlan
+	anchor      string
 	ServiceName string
 	Status      string
 	MR          forge.MRReadiness
@@ -80,6 +82,10 @@ func (m *manager) inspectTaskMerge(ctx context.Context, taskID string) (TaskMerg
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
+			if m.branchRule(svc.Name, svc.Branch).FollowUpInto != "" {
+				inspection.Services[i] = m.inspectOverride(ctx, svc, m.branchRule(svc.Name, svc.Branch), pins)
+				return
+			}
 			if pin, stale := m.staleTaskTrainPin(svc, pins); stale {
 				inspection.Services[i] = m.inspectPinnedTaskTrain(ctx, svc, pin)
 				return
@@ -147,7 +153,7 @@ func (m *manager) mergeTaskMRs(ctx context.Context, taskID, serviceName string, 
 	if err == nil {
 		err = m.afterTaskAction(ctx, tf, gitflow.EventActionMergeReviews, nil)
 	}
-	if err == nil && serviceName == "" && len(result.Merged) > 0 && len(result.Skipped)+len(result.Queued)+len(result.Errs) == 0 {
+	if err == nil && serviceName == "" && len(result.Merged) > 0 && len(result.Skipped)+len(result.Queued)+len(result.Errs) == 0 && m.tracker != nil && m.trackerDeliveryReady(ctx, taskID) {
 		m.syncTracker(ctx, m.taskIssue(ctx, m.taskDir(taskID)), onMRMerged, nil, nil)
 	}
 	return result, err
@@ -221,15 +227,26 @@ func (m *manager) mergeTaskReviews(ctx context.Context, taskID, serviceName stri
 			ExpectedTargetSHA:    targetSHA,
 			Method:               m.mergeMethodForBranch(svc.Name, svc.Branch),
 		}
+		source := svc.Branch
+		if leg := item.followUp; leg != nil {
+			if err := m.checkFollowUpHead(ctx, svc, *leg, item.MR); err != nil {
+				recordMergeFailure(&result, item.ServiceName, err)
+				continue
+			}
+			source = leg.Source
+			params.ExpectedSourceBranch = source
+			params.ExpectedTargetBranch = leg.Target
+			params.Method = forgeMergeMethod(gitflow.MergeStrategyMerge)
+		}
 		if queue, ok := m.mergeQueue(client); ok {
 			if m.usesGitLabTrain(client) {
-				if item.MR.SourceBranch != svc.Branch || params.Number <= 0 {
+				if item.MR.SourceBranch != source || params.Number <= 0 {
 					recordMergeFailure(&result, item.ServiceName, errors.New("cannot record train identity without exact MR number and source"))
 					continue
 				}
 				pin := taskTrainPin{
 					taskTrainKey: taskTrainKey{svc.Name, params.ExpectedTargetBranch},
-					Repo:         params.Repo, Number: params.Number, Source: svc.Branch, Head: params.ExpectedHeadSHA,
+					Repo:         params.Repo, Number: params.Number, Source: source, Head: params.ExpectedHeadSHA,
 				}
 				if err := m.recordTaskTrainPin(taskID, pin); err != nil {
 					recordMergeFailure(&result, item.ServiceName, err)
@@ -245,14 +262,31 @@ func (m *manager) mergeTaskReviews(ctx context.Context, taskID, serviceName stri
 			result.Steps = append(result.Steps, item.ServiceName+": added to the merge queue; press M again once it merged")
 			continue
 		}
+		finish := func(step string) {
+			if leg := item.followUp; leg != nil {
+				if err := m.git.Fetch(ctx, svc.RepoPath); err != nil {
+					recordMergeFailure(&result, item.ServiceName, err)
+					return
+				}
+				done, err := m.anchorContained(ctx, svc, item.anchor, leg.Target)
+				if err != nil || !done {
+					if err == nil {
+						err = followUpNotContained(item.MR.Number, leg.Target, item.anchor)
+					}
+					recordMergeFailure(&result, item.ServiceName, err)
+					return
+				}
+			}
+			result.Merged = append(result.Merged, item.ServiceName)
+			result.Steps = append(result.Steps, item.ServiceName+step)
+		}
 		if !item.MR.SupportsTargetBinding {
 			_, err := m.mergeMRWithLease(ctx, svc.RepoPath, params, client)
 			if err != nil {
 				recordMergeFailure(&result, item.ServiceName, err)
 				continue
 			}
-			result.Merged = append(result.Merged, item.ServiceName)
-			result.Steps = append(result.Steps, item.ServiceName+": merged with target lease")
+			finish(": merged with target lease")
 			continue
 		}
 
@@ -270,7 +304,7 @@ func (m *manager) mergeTaskReviews(ctx context.Context, taskID, serviceName stri
 			recordMergeFailure(&result, item.ServiceName, fmt.Errorf("verify merged MR !%d: %w", item.MR.Number, verifyErr))
 			continue
 		}
-		if identityErr := validateMergedTaskMRIdentity(authoritative, svc.Branch, item.MR); identityErr != nil {
+		if identityErr := validateMergedTaskMRIdentity(authoritative, source, item.MR); identityErr != nil {
 			recordMergeFailure(&result, item.ServiceName, identityErr)
 			continue
 		}
@@ -279,8 +313,7 @@ func (m *manager) mergeTaskReviews(ctx context.Context, taskID, serviceName stri
 			continue
 		}
 
-		result.Merged = append(result.Merged, item.ServiceName)
-		result.Steps = append(result.Steps, item.ServiceName+": merged")
+		finish(": merged")
 	}
 
 	if !matched {

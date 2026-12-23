@@ -14,6 +14,7 @@ import (
 const directMergeRoot = ".direct-merges"
 
 type directMergeProof struct {
+	Source    string `json:"source,omitempty"`
 	Repo      string `json:"repo"`
 	Number    int    `json:"number"`
 	HeadSHA   string `json:"head_sha"`
@@ -29,7 +30,7 @@ func directMergeIdentity(params forge.MergeMRParams) directMergeProof {
 	if method == "" {
 		method = "merge"
 	}
-	return directMergeProof{Repo: params.Repo, Number: params.Number, HeadSHA: params.ExpectedHeadSHA, Target: params.ExpectedTargetBranch, Method: method}
+	return directMergeProof{Repo: params.Repo, Number: params.Number, HeadSHA: params.ExpectedHeadSHA, Source: params.ExpectedSourceBranch, Target: params.ExpectedTargetBranch, Method: method}
 }
 
 func (m *manager) readDirectMergeProofs(params forge.MergeMRParams) ([]directMergeProof, string, error) {
@@ -94,7 +95,7 @@ func publishDirectMergeProof(dir string, proof directMergeProof) (directMergePro
 	if err := json.Unmarshal(data, &selected); err != nil {
 		return proof, err
 	}
-	if selected.Repo != proof.Repo || selected.Number != proof.Number || selected.HeadSHA != proof.HeadSHA || selected.Target != proof.Target || selected.Method != proof.Method || selected.PushURL != proof.PushURL || selected.TargetSHA != proof.TargetSHA || selected.MergeSHA == "" {
+	if selected.Repo != proof.Repo || selected.Number != proof.Number || selected.HeadSHA != proof.HeadSHA || selected.Source != proof.Source || selected.Target != proof.Target || selected.Method != proof.Method || selected.PushURL != proof.PushURL || selected.TargetSHA != proof.TargetSHA || selected.MergeSHA == "" {
 		return proof, errors.New("direct merge candidate identity changed")
 	}
 	return selected, nil
@@ -169,6 +170,9 @@ func (m *manager) mergeMRWithLease(ctx context.Context, repoPath string, params 
 	fresh, err := client.MRReadinessByNumber(ctx, params.Number, params.Repo, params.WorktreePath)
 	if err != nil {
 		return forge.MRMergeResult{}, fmt.Errorf("direct merge MR preflight: %w", err)
+	}
+	if params.ExpectedSourceBranch != "" && fresh.SourceBranch != params.ExpectedSourceBranch {
+		return forge.MRMergeResult{}, errors.New("direct merge MR source changed")
 	}
 	if fresh.Number != params.Number || fresh.TargetBranch != params.ExpectedTargetBranch || fresh.HeadSHA != params.ExpectedHeadSHA || !openMRState(fresh.State) || !fresh.Ready || len(fresh.Blockers) != 0 {
 		return forge.MRMergeResult{}, errors.New("direct merge MR changed or is not ready")

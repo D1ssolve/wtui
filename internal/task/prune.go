@@ -131,13 +131,23 @@ func (m *manager) scanTaskPrunable(ctx context.Context, taskID string) (domain.P
 			}
 		}
 
+		_, overridden := m.taskOverrides[service.Name]
 		if !branchExists {
 			pruneService.IsStale = true
+			if overridden {
+				allPrunable = false
+			}
 			pruneServices = append(pruneServices, pruneService)
 			continue
 		}
 
-		merged, mergeErr := m.git.IsAncestor(ctx, service.RepoPath, service.Branch, mergeTarget)
+		var merged bool
+		var mergeErr error
+		if overridden {
+			merged, _, _, mergeErr = m.serviceDelivered(ctx, service, m.branchRule(service.Name, service.Branch))
+		} else {
+			merged, mergeErr = m.git.IsAncestor(ctx, service.RepoPath, service.Branch, mergeTarget)
+		}
 		if mergeErr != nil {
 			pruneService.Err = fmt.Errorf("service %s: merge check %s -> %s: %w", service.Name, service.Branch, mergeTarget, mergeErr)
 			allPrunable = false
@@ -166,7 +176,9 @@ func (m *manager) pruneMergeTarget(service, branch string) string {
 	flow := m.flow
 	if flow != nil {
 		base = flow.IntegrationBranch
-		if rule := flow.RuleFor(service, gitflow.DetectBranchType(branch, flow)); len(rule.Close) > 0 && len(rule.Close[0].Into) > 0 {
+		if rule := flow.RuleFor(service, gitflow.DetectBranchType(branch, flow)); rule.FollowUpInto != "" {
+			base = rule.FollowUpInto
+		} else if len(rule.Close) > 0 && len(rule.Close[0].Into) > 0 {
 			base = rule.Close[0].Into[0]
 		}
 	}

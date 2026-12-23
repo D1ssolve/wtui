@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/D1ssolve/wtui/internal/domain"
-	"github.com/D1ssolve/wtui/internal/forge"
 	"slices"
 	"strings"
+
+	"github.com/D1ssolve/wtui/internal/domain"
+	"github.com/D1ssolve/wtui/internal/forge"
 )
 
 type targetReview struct{ target, state, sha string }
@@ -35,6 +36,10 @@ func (m *manager) prepareServiceReviews(ctx context.Context, svc domain.Service,
 		return r, err
 	}
 	for _, row := range rows {
+		if _, overridden := m.taskOverrides[svc.Name]; overridden && row.SourceBranch == svc.Branch &&
+			(openMRState(row.State) || mergedMRState(row.State)) && !slices.Contains(plan.ReviewTargets, row.TargetBranch) {
+			return r, fmt.Errorf("%w: unexpected %s MR !%d from %s into %s; expected %s into %v", ErrServiceFlowOverrideMRConflict, row.State, row.Number, row.SourceBranch, row.TargetBranch, svc.Branch, plan.ReviewTargets)
+		}
 		if openMRState(row.State) && (row.SourceBranch != svc.Branch || !slices.Contains(plan.ReviewTargets, row.TargetBranch)) {
 			return r, fmt.Errorf("unexpected open MR !%d from %s into %s; expected %s into %v", row.Number, row.SourceBranch, row.TargetBranch, svc.Branch, plan.ReviewTargets)
 		}
@@ -49,10 +54,70 @@ func (m *manager) prepareServiceReviews(ctx context.Context, svc domain.Service,
 	if len(r.targets) == 0 {
 		return r, ErrNoMergeTargets
 	}
+	if plan.FollowUp != nil {
+		done, anchor, blocker, err := m.serviceDelivered(ctx, svc, m.branchRule(svc.Name, svc.Branch))
+		if err != nil {
+			return r, err
+		}
+		if blocker != "" {
+			return r, errors.New(blocker)
+		}
+		if anchor != "" {
+			r.targets[0] = targetReview{plan.FollowUp.Source, reviewCloseVerified, anchor}
+			if !done {
+				if _, err := m.inspectFollowUp(ctx, svc, *plan.FollowUp, anchor); err != nil {
+					return r, err
+				}
+			}
+		}
+	}
 	return r, nil
 }
 
 func (m *manager) executeServiceReviews(ctx context.Context, svc domain.Service, sp ServiceClosePlan, reviews preparedReviews, p CloseTaskParams, issue *domain.Issue, result *CloseTaskResult, step func(string, StepStatus, string)) (bool, string, error) {
+	if leg := sp.FollowUp; leg != nil && reviews.targets[0].state == reviewCloseVerified {
+		done, anchor, blocker, err := m.serviceDelivered(ctx, svc, m.branchRule(svc.Name, svc.Branch))
+		if err != nil {
+			return false, "", err
+		}
+		if blocker != "" {
+			return false, "", errors.New(blocker)
+		}
+		if anchor == "" || anchor != reviews.targets[0].sha {
+			return false, "", errClosePlanChanged
+		}
+		if done {
+			step(svc.Name+":follow-up", StepStatusOK, "verified delivery into "+leg.Target)
+			return true, anchor, nil
+		}
+		item, err := m.inspectFollowUp(ctx, svc, *leg, anchor)
+		if err != nil {
+			return false, "", err
+		}
+		url := item.MR.URL
+		if item.MR.Number == 0 {
+			params := withMRPolicy(forge.CreateMRParams{
+				WorktreePath: svc.WorktreePath, Repo: reviews.repo, SourceBranch: leg.Source, TargetBranch: leg.Target,
+				Title:       fmt.Sprintf("Merge %s into %s (%s/%s)", leg.Source, leg.Target, p.TaskID, svc.Name),
+				Description: fmt.Sprintf("Follow-up of task %s for service %s", p.TaskID, svc.Name),
+			}, sp.MR)
+			params.RemoveSource = false
+			mr, err := reviews.client.CreateMR(ctx, m.withIssueReference(params, issue, svc.RemoteURL))
+			if err != nil {
+				return false, "", err
+			}
+			url = mr.URL
+			step(svc.Name+":follow-up", StepStatusOK, "created "+url)
+		} else {
+			if result.reusedURLs == nil {
+				result.reusedURLs = make(map[string]bool)
+			}
+			result.reusedURLs[url] = true
+			step(svc.Name+":follow-up", StepStatusSkipped, "waiting for "+url)
+		}
+		result.MRURLs = append(result.MRURLs, url)
+		return false, "", nil
+	}
 	if m.cfg.Close == nil || m.cfg.Close.PushSourceBeforeReview {
 		var pushed bool
 		var err error

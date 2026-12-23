@@ -93,6 +93,10 @@ func (m *manager) classifyReview(ctx context.Context, svc domain.Service, target
 		// disappear into the same bucket as genuinely empty history.
 		seen := make(map[int]struct{}, len(rows))
 		for _, row := range rows {
+			if _, overridden := m.flow.TaskOverride(svc.Name); overridden && row.SourceBranch == svc.Branch &&
+				row.TargetBranch != "" && row.TargetBranch != target && strings.EqualFold(strings.TrimSpace(row.State), "closed") {
+				continue
+			}
 			if row.Number <= 0 || row.SourceBranch != svc.Branch || !slices.Contains(m.branchRule(svc.Name, svc.Branch).ReviewTargets, row.TargetBranch) {
 				return "", "", withRecovery(fmt.Errorf("MR history identity is incomplete or unexpected: !%d %q → %q, expected %q → %q", row.Number, row.SourceBranch, row.TargetBranch, svc.Branch, target), inspect)
 			}

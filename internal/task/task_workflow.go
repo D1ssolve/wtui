@@ -31,11 +31,11 @@ type serviceWorkflowPlan struct {
 }
 
 type serviceMergeState struct {
-	targets []string // effective close targets, configured remote/-prefixed
-	merged  []bool
-	warning string
-	err     error
-	pinned  *ServiceMergeInspection
+	targets    []string // effective close targets, configured remote/-prefixed
+	merged     []bool
+	warning    string
+	err        error
+	inspection *ServiceMergeInspection
 }
 
 func (m *manager) workflowPlans(services []domain.Service) ([]serviceWorkflowPlan, bool, bool, error) {
@@ -192,6 +192,18 @@ func (m *manager) workflowMergeStates(ctx context.Context, taskID string, plans 
 	m.runWorkflowChecks(len(plans), func(i int) {
 		plan := &plans[i]
 		st := &states[i]
+		if _, overridden := m.taskOverrides[plan.svc.Name]; overridden {
+			item := m.inspectOverride(ctx, plan.svc, plan.rule, pins)
+			st.inspection = &item
+			st.targets = m.remotePrefixed(appendUnique(nil, plan.rule.ReviewTargets...))
+			if plan.rule.FollowUpInto != "" {
+				st.targets = append(st.targets, m.cfg.ServiceRemote().Label(plan.rule.FollowUpInto))
+			}
+			for range st.targets {
+				st.merged = append(st.merged, item.Status == "merged")
+			}
+			return
+		}
 		for _, pin := range pins {
 			if pin.Service != plan.svc.Name {
 				continue
@@ -199,11 +211,11 @@ func (m *manager) workflowMergeStates(ctx context.Context, taskID string, plans 
 			item := m.inspectPinnedTaskTrain(ctx, plan.svc, pin)
 			st.targets = append(st.targets, m.cfg.ServiceRemote().Label(pin.Target))
 			st.merged = append(st.merged, item.Status == "merged")
-			if st.pinned == nil || item.Status != "merged" {
-				st.pinned = &item
+			if st.inspection == nil || item.Status != "merged" {
+				st.inspection = &item
 			}
 		}
-		if st.pinned != nil {
+		if st.inspection != nil {
 			// Once there is a train pin, ancestry alone cannot satisfy a
 			// review wait. All configured targets must have a verified pin.
 			for _, target := range m.taskTrainTargets(plan.svc) {

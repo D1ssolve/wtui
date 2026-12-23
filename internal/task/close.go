@@ -151,6 +151,9 @@ func (m *manager) planCloseTask(ctx context.Context, taskID string) (ClosePlan, 
 			if len(servicePlan.ReviewTargets) > 0 {
 				target = servicePlan.ReviewTargets[0]
 			}
+			if svcRule.FollowUpInto != "" {
+				servicePlan.FollowUp = &FollowUpPlan{Source: target, Target: svcRule.FollowUpInto}
+			}
 			servicePlan.ForgePlan = &ReviewRequestPlan{
 				TargetBranch: target,
 				Title:        fmt.Sprintf("Close %s/%s", taskID, svc.Name),
@@ -208,10 +211,14 @@ func (m *manager) CloseTask(ctx context.Context, params CloseTaskParams) (CloseT
 		return CloseTaskResult{TaskID: params.TaskID}, err
 	}
 	result, err := m.closeTask(ctx, params)
-	if issue := m.taskIssue(ctx, m.taskDir(params.TaskID)); err == nil && result.Success {
-		m.syncTracker(ctx, issue, onMRMerged, result.MRURLs, params.StatusCh)
-	} else if len(result.MRURLs) > 0 {
-		m.syncTracker(ctx, issue, onMROpened, result.MRURLs, params.StatusCh)
+	if !params.DryRun && m.tracker != nil {
+		issue := m.taskIssue(ctx, m.taskDir(params.TaskID))
+		urls := slices.DeleteFunc(slices.Clone(result.MRURLs), func(url string) bool { return result.reusedURLs[url] })
+		if err == nil && result.Success && m.trackerDeliveryReady(ctx, params.TaskID) {
+			m.syncTracker(ctx, issue, onMRMerged, urls, params.StatusCh)
+		} else if len(urls) > 0 {
+			m.syncTracker(ctx, issue, onMROpened, urls, params.StatusCh)
+		}
 	}
 	if err == nil && result.Success {
 		if flowErr := m.afterTaskAction(ctx, tf, gitflow.EventActionClose, params.StatusCh); flowErr != nil {
@@ -545,7 +552,7 @@ func (m *manager) closeTask(ctx context.Context, params CloseTaskParams) (CloseT
 				step(svc.Name+":review-request", StepStatusFailed, reviewErr.Error())
 				svcFailed = true
 			}
-			if len(svcPlan.ReviewTargets) > 1 && !reviewVerified {
+			if (len(svcPlan.ReviewTargets) > 1 || svcPlan.FollowUp != nil) && !reviewVerified {
 				result.Waiting = true
 			}
 

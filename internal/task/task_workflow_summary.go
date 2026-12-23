@@ -106,6 +106,7 @@ func (m *manager) reviewWorkflowSummary(ctx context.Context, taskID string, plan
 	rows := make([]domain.ServiceWorkflow, 0, len(plans))
 	var reviewItems []ServiceMergeInspection
 	missingMR, ready := false, false
+	var followActions, readyActions []string
 	waiting := 0
 	var blockedDetails []string
 	pendingTargets := pendingTargetNames(plans, states)
@@ -119,7 +120,9 @@ func (m *manager) reviewWorkflowSummary(ctx context.Context, taskID string, plan
 			rows = append(rows, directWorkflowRow(*plan, states[i]))
 		case gitflow.CloseStrategyReviewRequest:
 			var items []ServiceMergeInspection
-			if pin, stale := m.staleTaskTrainPin(plan.svc, pins); stale {
+			if _, overridden := m.taskOverrides[plan.svc.Name]; overridden && states[i].inspection != nil {
+				items = []ServiceMergeInspection{*states[i].inspection}
+			} else if pin, stale := m.staleTaskTrainPin(plan.svc, pins); stale {
 				// As in M: a pin for a target the rule no longer reviews into is surfaced, not skipped.
 				items = []ServiceMergeInspection{m.inspectPinnedTaskTrain(ctx, plan.svc, pin)}
 			} else if m.isMultiTargetReview(plan.svc.Name, plan.svc.Branch) {
@@ -129,7 +132,7 @@ func (m *manager) reviewWorkflowSummary(ctx context.Context, taskID string, plan
 				if err != nil {
 					items = []ServiceMergeInspection{failedWorkflowInspection(ServiceMergeInspection{ServiceName: plan.svc.Name}, err, "inspect hotfix MR history and repository; refresh")}
 				}
-			} else if pinned := states[i].pinned; pinned != nil {
+			} else if pinned := states[i].inspection; pinned != nil {
 				// A recorded train pin replaces live MR lookup for a single-target review.
 				items = []ServiceMergeInspection{*pinned}
 			} else {
@@ -146,8 +149,12 @@ func (m *manager) reviewWorkflowSummary(ctx context.Context, taskID string, plan
 				switch item.Status {
 				case "no_mr":
 					missingMR = true
+					if item.followUp != nil {
+						followActions = appendUnique(followActions, row.NextAction)
+					}
 				case "ready":
 					ready = true
+					readyActions = appendUnique(readyActions, row.NextAction)
 				case "merged":
 					// Externally merged MR proven independently of source
 					// ancestry (squash/rebase rewrites history): satisfied.
@@ -178,15 +185,18 @@ func (m *manager) reviewWorkflowSummary(ctx context.Context, taskID string, plan
 		}
 		return workflowSummaryWithServices(taskWorkflowSteps, domain.TaskWorkflowReleaseEligible, "select in release (N)", "", true, false, rows), nil
 	}
+	if len(followActions) > 0 && !ready && len(pendingTargets) == 0 {
+		return workflowSummaryWithServices(taskWorkflowSteps, domain.TaskWorkflowMR, strings.Join(followActions, "; "), "", false, false, rows), nil
+	}
 	if ready || len(pendingTargets) > 0 {
 		var parts []string
-		if ready {
-			parts = append(parts, "merge ready MRs in forge, then press M to reconcile")
-		}
+		parts = append(parts, readyActions...)
 		if len(pendingTargets) > 0 {
 			parts = append(parts, "press C to merge into "+strings.Join(pendingTargets, ", "))
 		}
-		if missingMR {
+		if len(followActions) > 0 {
+			parts = append(parts, followActions...)
+		} else if missingMR {
 			parts = append(parts, "press C to create MRs")
 		}
 		return workflowSummaryWithServices(taskWorkflowSteps, domain.TaskWorkflowMerge, strings.Join(parts, "; "), "", false, false, rows), nil
@@ -198,7 +208,16 @@ func (m *manager) reviewWorkflowSummary(ctx context.Context, taskID string, plan
 	if waiting == 1 {
 		blocker = "1 service waiting for approval/CI"
 	}
-	return workflowSummaryWithServices(taskWorkflowSteps, domain.TaskWorkflowReviewCI, workflowBlockerActions(rows), blocker, false, false, rows), nil
+	actions := workflowBlockerActions(rows)
+	if actions == "" {
+		for _, row := range rows {
+			if row.Current == domain.TaskWorkflowReviewCI && row.NextAction != "" {
+				actions = row.ServiceName + ": " + row.NextAction
+				break
+			}
+		}
+	}
+	return workflowSummaryWithServices(taskWorkflowSteps, domain.TaskWorkflowReviewCI, actions, blocker, false, false, rows), nil
 }
 
 func (m *manager) missingMRWorkflowSummary(ctx context.Context, plans []serviceWorkflowPlan, reviewItems []ServiceMergeInspection, rows []domain.ServiceWorkflow) (domain.WorkflowSummary, error) {
@@ -337,6 +356,19 @@ func reviewWorkflowRow(item ServiceMergeInspection) domain.ServiceWorkflow {
 		row.Current = domain.TaskWorkflowReleaseEligible
 	default: // waiting
 		row.NextAction = reviewInspectionAction(item)
+	}
+	if leg := item.followUp; leg != nil {
+		switch item.Status {
+		case "no_mr":
+			row.Status = "follow-up needed"
+			row.Detail = leg.Source + " -> " + leg.Target
+			row.NextAction = "Press C to open the follow-up MR into " + leg.Target
+		case "ready", "waiting":
+			row.Status = fmt.Sprintf("waiting for follow-up MR !%d", item.MR.Number)
+			if item.Status == "ready" {
+				row.NextAction = "Press M to merge the follow-up MR into " + leg.Target
+			}
+		}
 	}
 	return row
 }

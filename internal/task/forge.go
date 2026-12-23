@@ -148,6 +148,13 @@ func (m *manager) mrCreateConfirmReason(ctx context.Context, svc domain.Service,
 }
 
 func (m *manager) reviewTarget(service, branch string) string {
+	// Train cleanup reconstructs the service from the recorded MR source,
+	// which is the first target for a follow-up, not the task branch.
+	if m.flow != nil {
+		if o, ok := m.flow.TaskOverride(service); ok && branch == o.Into && o.ThenInto != "" {
+			return o.ThenInto
+		}
+	}
 	rule := m.branchRule(service, branch)
 	if len(rule.ReviewTargets) > 0 {
 		return rule.ReviewTargets[0]

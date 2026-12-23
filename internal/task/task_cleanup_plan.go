@@ -387,7 +387,12 @@ func (m *manager) buildTaskCleanupPlan(ctx context.Context, request TaskCleanupR
 		ancestrySHA := sourceSHA
 		integratedSHA := ""
 		provenInProduction := false
-		requiresManifest := branchType == gitflow.BranchTypeFeature && !taskCleanupReachesProduction(m.flow, refs)
+		override, overridden := m.flow.TaskOverride(svc.Name)
+		if overridden && (svc.Branch == override.Into || svc.Branch == override.ThenInto) {
+			plan.block("service %s branch %s is a delivery target", svc.Name, svc.Branch)
+			continue
+		}
+		requiresManifest := !overridden && branchType == gitflow.BranchTypeFeature && !taskCleanupReachesProduction(m.flow, refs)
 		if requiresManifest && !taskCleanupHasReleaseProofCandidate(releases, request.TaskID, svc) {
 			var productionErr error
 			provenInProduction, productionErr = m.taskCleanupSourceReachesProduction(ctx, svc.RepoPath, sourceSHA)
@@ -418,6 +423,55 @@ func (m *manager) buildTaskCleanupPlan(ctx context.Context, request TaskCleanupR
 			// only a single-target proof also fills the service-level field.
 			if len(targets) == 1 {
 				integratedSHA = targets[0].integratedSHA
+			}
+			if overridden && len(targets) == 1 {
+				anchor := integratedSHA
+				if anchor == "" {
+					anchor = sourceSHA
+				}
+				// On retry the approved local branch may already be gone.
+				// Its exact source and live review proof above still bind the
+				// anchor; never substitute the current hotfix tip.
+				if removed && !local {
+					for _, proof := range retry.proofs {
+						if proof.Service == svc.Name && proof.SourceSHA == sourceSHA && proof.IntegratedSHA != "" {
+							anchor, integratedSHA, targets[0].integratedSHA = proof.IntegratedSHA, proof.IntegratedSHA, proof.IntegratedSHA
+						}
+					}
+				}
+				if !removed || local {
+					done, verified, blocker, err := m.serviceDelivered(ctx, repoService, closeRule)
+					if err != nil {
+						return plan, err
+					}
+					if !done || verified == "" {
+						if blocker == "" {
+							blocker = fmt.Sprintf("delivery of %.7s is not verified", anchor)
+						}
+						plan.block("service %s: %s", svc.Name, blocker)
+						continue
+					}
+					if verified != anchor {
+						contained, err := m.git.IsAncestor(ctx, svc.RepoPath, verified, targets[0].plannedSHA)
+						if err != nil {
+							return plan, err
+						}
+						if !contained {
+							plan.block("service %s primary merge changed", svc.Name)
+							continue
+						}
+						anchor, integratedSHA, targets[0].integratedSHA = verified, verified, verified
+					}
+				}
+				if target := closeRule.FollowUpInto; target != "" {
+					// Include the final ref in the approval fingerprint and
+					// execution-time guards, not in the deletion candidates.
+					final, err := m.resolveCleanupTargets(ctx, &plan, svc.RepoPath, []string{m.cleanupRemoteBranchRef(target)}, anchor, "follow-up "+target)
+					if err != nil {
+						return plan, err
+					}
+					targets = append(targets, final...)
+				}
 			}
 		} else {
 			targets, err = m.resolveCleanupTargets(ctx, &plan, svc.RepoPath, refs, ancestrySHA, "task branch "+svc.Branch)

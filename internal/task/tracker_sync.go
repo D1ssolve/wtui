@@ -13,6 +13,24 @@ import (
 
 var ErrTrackerNotConfigured = errors.New("tracker is not configured; add a tracker: section with plugin: jira")
 
+// A successful primary merge or selected-service close alone says nothing
+// about delivery of the other services in a chained task.
+func (m *manager) trackerDeliveryReady(ctx context.Context, taskID string) bool {
+	if len(m.taskOverrides) == 0 {
+		return true
+	}
+	summary, err := m.TaskWorkflow(ctx, taskID)
+	if err != nil || len(summary.Services) == 0 || summary.Blocker != "" {
+		return false
+	}
+	for _, row := range summary.Services {
+		if row.Status != "merged" && row.Status != "none" {
+			return false
+		}
+	}
+	return true
+}
+
 func (m *manager) ListTrackerIssues(ctx context.Context, query string) ([]tracker.Issue, error) {
 	if m.tracker == nil {
 		return nil, ErrTrackerNotConfigured

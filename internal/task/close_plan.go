@@ -15,6 +15,7 @@ type ClosePlan struct {
 }
 
 type ServiceClosePlan struct {
+	FollowUp       *FollowUpPlan `json:",omitempty"`
 	RepoPath       string
 	RemoteURL      string
 	SourceSHA      string
@@ -31,6 +32,10 @@ type ServiceClosePlan struct {
 	CherryPick     bool
 	// MR is the task type's policy for the review MRs this close opens.
 	MR gitflow.MRPolicy
+}
+
+type FollowUpPlan struct {
+	Source, Target string
 }
 
 type TagPlan struct {
@@ -69,6 +74,7 @@ type CloseTaskParams struct {
 }
 
 type CloseTaskResult struct {
+	reusedURLs map[string]bool
 	Waiting    bool
 	TaskID     string
 	BranchType gitflow.BranchType

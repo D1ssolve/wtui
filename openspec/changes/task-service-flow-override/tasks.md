@@ -27,13 +27,13 @@
 
 ## 4. task: chained follow-up review (into -> then_into)
 
-- [ ] 4.1 Add `FollowUpPlan` to `ServiceClosePlan` and fill it in `PlanCloseTask`; verify it appears in the plan and the fingerprint
-- [ ] 4.2 Implement `serviceDelivered` (first-leg proof with anchor, plus follow-up ancestry after fetch); verify the merged-MR and ancestry anchors in fixture tests
-- [ ] 4.3 Add follow-up rows to the workflow summary (needed, waiting, merged-not-contained, several open); verify cases (a), (b), (b2) and (e)
-- [ ] 4.4 Open or reuse the follow-up MR in `C` with source removal off and add its URL to the result; verify case (c) creates exactly one MR
-- [ ] 4.5 Merge open follow-up MRs in `M` through the existing paths with the merge-commit method and follow-up identity checks; verify case (d)
-- [ ] 4.6 Gate the tracker `mr_merged` event on every follow-up being done; verify it fires exactly once in case (d)
-- [ ] 4.7 Use `serviceDelivered` in prune and task cleanup, ignore closed off-target MRs in history classification, and never list `into`/`then_into` for deletion; verify case (f) and run `go test ./internal/task/ -run FollowUp`
+- [x] 4.1 Add `FollowUpPlan` to `ServiceClosePlan` and fill it in `PlanCloseTask`; verify it appears in the plan and the fingerprint
+- [x] 4.2 Implement `serviceDelivered` (first-leg proof with anchor, plus follow-up ancestry after fetch); verify the merged-MR and ancestry anchors in fixture tests
+- [x] 4.3 Add follow-up rows to the workflow summary (needed, waiting, merged-not-contained, several open); verify cases (a), (b), (b2) and (e)
+- [x] 4.4 Open or reuse the follow-up MR in `C` with source removal off and add its URL to the result; verify case (c) creates exactly one MR
+- [x] 4.5 Merge open follow-up MRs in `M` through the existing paths with the merge-commit method and follow-up identity checks; verify case (d)
+- [x] 4.6 Gate the tracker `mr_merged` event on every follow-up being done; verify it fires exactly once in case (d)
+- [x] 4.7 Use `serviceDelivered` in prune and task cleanup, ignore closed off-target MRs in history classification, and never list `into`/`then_into` for deletion; verify case (f) and run `go test ./internal/task/ -run FollowUp`
 
 ## 5. release: respect task service overrides when a release takes tasks
 
