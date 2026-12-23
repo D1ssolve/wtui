@@ -151,6 +151,130 @@ func TestServicesPanel_KeyM_EmitsOpenForgeMenuMsg(t *testing.T) {
 	}
 }
 
+func TestServicesPanel_KeyW_EmitsOpenServiceFlowDialogMsg(t *testing.T) {
+	p := NewServicesPanel(60, 20)
+	p.SetFocused(true)
+	if _, cmd := p.Update(sendKey("w")); cmd != nil {
+		t.Fatalf("w without a service emitted %T", cmd())
+	}
+
+	p.SetServices("IN-001", []domain.Service{{Name: "collection", Branch: "feature/IN-001"}, {Name: "databridge", Branch: "feature/IN-001-v2"}})
+	p, _ = p.Update(sendKey("j"))
+	_, cmd := p.Update(sendKey("w"))
+	if cmd == nil {
+		t.Fatal("w on a service must ask for its flow dialog")
+	}
+	want := OpenServiceFlowDialogMsg{TaskID: "IN-001", ServiceName: "databridge", BranchName: "feature/IN-001-v2"}
+	if got, ok := cmd().(OpenServiceFlowDialogMsg); !ok || got != want {
+		t.Fatalf("w emitted %#v, want %#v", cmd(), want)
+	}
+}
+
+func TestServicesPanel_View_ServiceFlowDetailOnlyOnFollowUpRows(t *testing.T) {
+	const detail = "hotfix/x -> release/3.5.0"
+	tests := []struct {
+		status     string
+		wantDetail bool
+	}{
+		{status: "follow-up needed", wantDetail: true},
+		{status: "waiting for follow-up MR !12", wantDetail: true},
+		{status: "waiting"},
+		{status: "blocked"},
+		{status: "merged"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.status, func(t *testing.T) {
+			p := NewServicesPanel(140, 20)
+			p.SetServices("IN-001", []domain.Service{{Name: "collection", Branch: "feature/IN-001"}})
+			p.SetWorkflow(&domain.WorkflowSummary{Services: []domain.ServiceWorkflow{{ServiceName: "collection", Status: tt.status, Detail: detail}}})
+
+			view := stripAnsi(p.View())
+			if !strings.Contains(view, tt.status) || strings.Contains(view, detail) != tt.wantDetail {
+				t.Fatalf("status %q: detail shown = %t, want %t:\n%s", tt.status, strings.Contains(view, detail), tt.wantDetail, view)
+			}
+			if !strings.Contains(view, "feature/IN-001") || !strings.Contains(view, "Path:") {
+				t.Fatalf("a wide card must keep its branch and path:\n%s", view)
+			}
+		})
+	}
+}
+
+func TestServicesPanel_View_ServiceFlowStatusIsNeverCut(t *testing.T) {
+	tests := []struct {
+		name    string
+		service domain.Service
+		status  string
+		detail  string
+		active  bool
+	}{
+		{name: "long status", service: domain.Service{Name: "mxagreementservice", Branch: "feature/ITPR-804"}, status: "waiting for follow-up MR !12", detail: "hotfix/3.4.6-agreement-event-key -> release/3.5.0"},
+		{name: "long name with a short status", service: domain.Service{Name: "a-service-with-a-very-long-name", Branch: "feature/ITPR-804"}, status: "blocked"},
+		{name: "modified worktree", service: domain.Service{Name: "mxagreementservice", Branch: "feature/ITPR-804", IsDirty: true}, status: "follow-up needed", detail: "hotfix/x -> release/3.5.0"},
+		{name: "operation in progress", service: domain.Service{Name: "mxagreementservice", Branch: "feature/ITPR-804"}, status: "follow-up needed", detail: "hotfix/x -> release/3.5.0", active: true},
+	}
+	const paneWidthAt80Columns = 53
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := NewServicesPanel(paneWidthAt80Columns, 12)
+			p.SetServices("ITPR-804", []domain.Service{tt.service})
+			p.SetWorkflow(&domain.WorkflowSummary{Services: []domain.ServiceWorkflow{{ServiceName: tt.service.Name, Status: tt.status, Detail: tt.detail}}})
+			if tt.active {
+				op := NewOperationProgress("ITPR-804", "PUSH")
+				op.ApplyLine("[" + tt.service.Name + "] pushing...")
+				p.SetOperationProgress(op)
+			}
+
+			pane := p.View()
+			view := stripAnsi(pane)
+			if !strings.Contains(view, tt.status) || !strings.Contains(view, tt.service.Name) {
+				t.Fatalf("the card must keep the whole status and name:\n%s", view)
+			}
+			if tt.active && !strings.Contains(view, "pushing") {
+				t.Fatalf("the card must keep the live operation phase:\n%s", view)
+			}
+			for i, line := range strings.Split(pane, "\n") {
+				if got := lipgloss.Width(line); got > paneWidthAt80Columns {
+					t.Errorf("line %d width = %d, want <= %d:\n%s", i, got, paneWidthAt80Columns, view)
+				}
+			}
+		})
+	}
+}
+
+func TestServicesPanel_Refresh_KeepsCursorOnTheSameServiceOfOneTask(t *testing.T) {
+	services := []domain.Service{{Name: "a"}, {Name: "b"}, {Name: "c"}}
+	tests := []struct {
+		name    string
+		refresh func(*ServicesPanel)
+		want    string
+	}{
+		{name: "workflow arrives", refresh: func(p *ServicesPanel) { p.SetWorkflow(&domain.WorkflowSummary{}) }, want: "b"},
+		{name: "same task reloads", refresh: func(p *ServicesPanel) { p.SetServices("IN-001", services) }, want: "b"},
+		{name: "same task reloads in another order", refresh: func(p *ServicesPanel) {
+			p.SetServices("IN-001", []domain.Service{{Name: "b"}, {Name: "c"}, {Name: "a"}})
+		}, want: "b"},
+		{name: "selected service is gone", refresh: func(p *ServicesPanel) { p.SetServices("IN-001", services[:1]) }, want: "a"},
+		{name: "another task with the same service names", refresh: func(p *ServicesPanel) { p.SetServices("IN-002", services) }, want: "a"},
+		{name: "cleared and loaded again", refresh: func(p *ServicesPanel) {
+			p.SetServices("", nil)
+			p.SetServices("IN-001", services)
+		}, want: "a"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := NewServicesPanel(60, 20)
+			p.SetServices("IN-001", services)
+			p.SetFocused(true)
+			p, _ = p.Update(sendKey("j"))
+
+			tt.refresh(&p)
+			if selected := p.SelectedService(); selected == nil || selected.Name != tt.want {
+				t.Fatalf("selected = %+v, want %q", selected, tt.want)
+			}
+		})
+	}
+}
+
 func TestServicesPanel_KeyP_DoesNothing(t *testing.T) {
 	p := NewServicesPanel(60, 20)
 	tid, svcs := makeServices("IN-001", "collection")

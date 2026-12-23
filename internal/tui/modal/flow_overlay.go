@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/gitflow"
 	"github.com/D1ssolve/wtui/internal/tui/theme"
 	"github.com/charmbracelet/x/ansi"
@@ -37,6 +38,10 @@ type FlowPosition struct {
 	TaskState    string
 	ReleaseState string
 	Visited      []string
+	// TaskFlow is the selected task's layered flow and TaskServices its services; the overlay
+	// lists the rules that task overrides replaced.
+	TaskFlow     *gitflow.ResolvedGitFlow
+	TaskServices []domain.Service
 }
 
 func NewFlowOverlay(flow *gitflow.ResolvedGitFlow, pos FlowPosition) *FlowOverlay {
@@ -230,6 +235,25 @@ func machineLines(m *gitflow.Machine, currentState string, visited []string, ind
 	return out
 }
 
+// taskOverrideLines describes, per overridden service, the rule its task override produced for
+// the branch type of its task branch; rules the service has for other types are global.
+func taskOverrideLines(flow *gitflow.ResolvedGitFlow, services []domain.Service) []string {
+	if flow == nil {
+		return nil
+	}
+	var lines []string
+	for _, svc := range services {
+		if _, overridden := flow.TaskOverride(svc.Name); !overridden {
+			continue
+		}
+		bt := gitflow.DetectBranchType(svc.Branch, flow)
+		if i := slices.Index(flow.ServicesForType(bt), svc.Name); i >= 0 {
+			lines = append(lines, flow.ServiceRuleDescriptions(bt)[i])
+		}
+	}
+	return lines
+}
+
 func flowGraphLines(flow *gitflow.ResolvedGitFlow, pos FlowPosition) []string {
 	section := lipgloss.NewStyle().Bold(true).Foreground(modalColorNormal)
 	dim := lipgloss.NewStyle().Foreground(modalColorDim)
@@ -286,6 +310,12 @@ func flowGraphLines(flow *gitflow.ResolvedGitFlow, pos FlowPosition) []string {
 				state = pos.TaskState
 			}
 			lines = append(lines, machineLines(rule.Machine, state, nil, "      ")...)
+		}
+	}
+	if overrides := taskOverrideLines(pos.TaskFlow, pos.TaskServices); len(overrides) > 0 {
+		add(current.Render("  Task overrides:"))
+		for _, line := range overrides {
+			add("      " + line)
 		}
 	}
 

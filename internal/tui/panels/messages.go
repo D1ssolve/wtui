@@ -83,6 +83,12 @@ type OpenRemoveServiceDialogMsg struct {
 	BranchName  string
 }
 
+type OpenServiceFlowDialogMsg struct {
+	TaskID      string
+	ServiceName string
+	BranchName  string
+}
+
 type OpenLazygitServiceMsg struct {
 	TaskID       string
 	ServiceName  string

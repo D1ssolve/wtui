@@ -152,6 +152,8 @@ func (m *Model) attribute(msg tea.Msg) taskOp {
 		return m.completion(msg.OperationGeneration, msg.TaskID, "Plan task cleanup for "+msg.TaskID, "")
 	case TaskCleanupDoneMsg:
 		return m.completion(msg.OperationGeneration, msg.TaskID, "Task cleanup for "+msg.TaskID, "")
+	case ServiceFlowOverrideDoneMsg:
+		return m.completion(msg.Generation, msg.TaskID, serviceFlowOp(msg.ServiceName, msg.Cleared), msg.ServiceName)
 	// Task actions that can fail before their command starts.
 	case modal.ForgeMergeMRMsg:
 		return m.own(msg.TaskID, "Inspect task MRs", msg.ServiceName)
@@ -161,6 +163,8 @@ func (m *Model) attribute(msg tea.Msg) taskOp {
 		return m.own(msg.TaskID, forgeOpName("list_issues", msg.TaskID, msg.ServiceName), msg.ServiceName)
 	case panels.OpenLazygitServiceMsg:
 		return m.own(msg.TaskID, lazygitOp(msg.ServiceName), msg.ServiceName)
+	case panels.OpenServiceFlowDialogMsg:
+		return m.own(msg.TaskID, openServiceFlowOp(msg.ServiceName), msg.ServiceName)
 	// Background reads of one task; a superseded read is stale.
 	case TaskWorkflowLoadedMsg:
 		op := m.own(msg.TaskID, loadTaskWorkflowOp, "")
@@ -290,15 +294,21 @@ func (m Model) failureGuidance(err error) (cause, action string) {
 	return guidance(err, guidanceContext{flow: m.flow != nil, fileLog: m.logPath != ""})
 }
 
-func (m *Model) reportFailure(op string, err error, attrs ...slog.Attr) {
+// failureNext is the cause and the next step reportFailure prints for err.
+func (m Model) failureNext(err error) (cause, next string) {
 	cause, action := m.failureGuidance(err)
-	m.logger.LogAttrs(context.Background(), slog.LevelError, "operation failed",
-		append([]slog.Attr{slog.String("op", op), slog.String("err", err.Error())}, attrs...)...)
-	m.outputPanel.AppendLine(op + " failed: " + cause)
 	if action == "" {
 		action = m.diagnosisAction()
 	}
-	m.outputPanel.AppendLine("Next: " + m.inContext(action))
+	return cause, m.inContext(action)
+}
+
+func (m *Model) reportFailure(op string, err error, attrs ...slog.Attr) {
+	cause, next := m.failureNext(err)
+	m.logger.LogAttrs(context.Background(), slog.LevelError, "operation failed",
+		append([]slog.Attr{slog.String("op", op), slog.String("err", err.Error())}, attrs...)...)
+	m.outputPanel.AppendLine(op + " failed: " + cause)
+	m.outputPanel.AppendLine("Next: " + next)
 	m.noteFailure(err, nil)
 }
 

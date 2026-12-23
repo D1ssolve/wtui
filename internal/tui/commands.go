@@ -17,6 +17,7 @@ import (
 	"github.com/D1ssolve/wtui/internal/ai"
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/forge"
+	"github.com/D1ssolve/wtui/internal/gitflow"
 	"github.com/D1ssolve/wtui/internal/logutil"
 	"github.com/D1ssolve/wtui/internal/shell"
 	"github.com/D1ssolve/wtui/internal/task"
@@ -79,6 +80,22 @@ type LazygitDoneMsg struct {
 	ServiceName  string
 	WorktreePath string
 	Err          error
+}
+
+type ServiceBranchesLoadedMsg struct {
+	TaskID      string
+	ServiceName string
+	Branches    []string
+	Err         error
+}
+
+type ServiceFlowOverrideDoneMsg struct {
+	Generation  uint64
+	TaskID      string
+	ServiceName string
+	Override    gitflow.TaskServiceOverride
+	Cleared     bool
+	Err         error
 }
 
 type LoadFailedMsg struct {
@@ -311,6 +328,29 @@ func removeServiceCmd(mgr task.Manager, taskID, serviceName string, removeBranch
 		ctx, cancel := context.WithTimeout(logutil.WithTaskID(context.Background(), taskID), 30*time.Second)
 		defer cancel()
 		return CommandDoneMsg{Generation: generation, Err: mgr.RemoveService(ctx, taskID, serviceName, removeBranch), Op: "Remove service " + serviceName, TaskID: taskID}
+	}
+}
+
+func loadServiceBranchesCmd(mgr task.Manager, taskID, serviceName string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(logutil.WithTaskID(context.Background(), taskID), 30*time.Second)
+		defer cancel()
+		branches, err := mgr.ServiceRemoteBranches(ctx, taskID, serviceName)
+		return ServiceBranchesLoadedMsg{TaskID: taskID, ServiceName: serviceName, Branches: branches, Err: err}
+	}
+}
+
+func serviceFlowOverrideCmd(mgr task.Manager, submit modal.SubmitServiceFlowOverrideMsg, generation uint64) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(logutil.WithTaskID(context.Background(), submit.TaskID), 2*time.Minute)
+		defer cancel()
+		done := ServiceFlowOverrideDoneMsg{Generation: generation, TaskID: submit.TaskID, ServiceName: submit.ServiceName, Override: submit.Override, Cleared: submit.Clear}
+		if submit.Clear {
+			done.Err = mgr.ClearServiceFlowOverride(ctx, submit.TaskID, submit.ServiceName)
+		} else {
+			done.Err = mgr.SetServiceFlowOverride(ctx, submit.TaskID, submit.ServiceName, submit.Override)
+		}
+		return done
 	}
 }
 
@@ -677,7 +717,8 @@ func loadTaskWorkflowCmd(mgr task.Manager, taskID string, generation uint64) tea
 		ctx, cancel := context.WithTimeout(logutil.WithTaskID(context.Background(), taskID), 30*time.Second)
 		defer cancel()
 		workflow, err := mgr.TaskWorkflow(ctx, taskID)
-		return TaskWorkflowLoadedMsg{TaskID: taskID, Generation: generation, Workflow: workflow, Err: err}
+		flow, flowErr := mgr.TaskFlow(ctx, taskID)
+		return TaskWorkflowLoadedMsg{TaskID: taskID, Generation: generation, Workflow: workflow, Err: err, Flow: flow, FlowErr: flowErr}
 	}
 }
 

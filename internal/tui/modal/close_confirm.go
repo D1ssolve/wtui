@@ -222,6 +222,10 @@ func (m *CloseTaskConfirmModal) View() string {
 		}
 		sb.WriteString(normalStyle.Render(strings.Join(cols, " | ")))
 		sb.WriteString("\n")
+		if leg := svc.FollowUp; leg != nil {
+			sb.WriteString(normalStyle.Render("  then: "+leg.Source+" -> "+leg.Target) + dimStyle.Render(" (after the MR merges)"))
+			sb.WriteString("\n")
+		}
 	}
 
 	if len(m.plan.Warnings) > 0 {

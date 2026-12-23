@@ -220,6 +220,7 @@ var actionRegistry = []action{
 	{scope: scopeServices, keys: []string{"m"}, short: "forge", help: "Open forge action menu", when: hasService},
 	{scope: scopeServices, keys: []string{"v"}, short: "validate", help: "Validate current task", when: hasServicesTask},
 	{scope: scopeServices, keys: []string{"d"}, short: "remove", help: "Remove service from task", when: hasService},
+	{scope: scopeServices, keys: []string{"w"}, short: "flow", help: "Override this service's MR target for the task", when: hasService},
 	{scope: scopeServices, keys: []string{"/", "f"}, short: "filter", help: "Filter services"},
 	{scope: scopeServices, keys: []string{"esc"}, short: "back", help: "Back to tasks", nav: true},
 
