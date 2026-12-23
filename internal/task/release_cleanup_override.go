@@ -73,7 +73,13 @@ func (m *manager) planReleaseOverrideService(ctx context.Context, plan *ReleaseC
 	}
 	scoped := *m
 	scoped.flow = flow
-	delivered, verified, blocker, err := scoped.serviceDelivered(ctx, svc, flow.RuleFor(name, bt))
+	// Pin the deletion candidate before proving delivery, not after it.
+	source, err := m.git.ResolveRef(ctx, svc.RepoPath, "refs/heads/"+svc.Branch)
+	if err != nil {
+		return nil, err
+	}
+	rule := flow.RuleFor(name, bt)
+	delivered, verified, blocker, err := scoped.serviceDelivered(ctx, svc, rule)
 	if err != nil {
 		return nil, err
 	}
@@ -83,17 +89,20 @@ func (m *manager) planReleaseOverrideService(ctx context.Context, plan *ReleaseC
 	}
 
 	// The proof task cleanup uses: review target [into] plus the delivered anchor.
-	source, err := m.git.ResolveRef(ctx, svc.RepoPath, "refs/heads/"+svc.Branch)
-	if err != nil {
-		return nil, err
-	}
 	var proof TaskCleanupPlan
+	if !scoped.checkCleanupPostActions(&proof, taskID, svc, source, rule) {
+		row.Pending, row.Blocker = true, strings.Join(proof.preview.Blockers, "; ")
+		return row, nil
+	}
 	label := "task branch " + svc.Branch
 	targets, err := scoped.resolveReviewCleanupTargets(ctx, &proof, svc, []string{m.cleanupRemoteBranchRef(resolved.Into)}, []string{resolved.Into}, source, label)
 	if err != nil {
 		return nil, err
 	}
 	integrated, anchor := "", source
+	if len(targets) == 0 && resolved.ThenInto != "" && verified != source {
+		anchor, integrated = verified, verified
+	}
 	if len(proof.preview.Blockers) == 0 && len(targets) == 1 {
 		integrated = targets[0].integratedSHA
 		if integrated != "" {
@@ -170,7 +179,11 @@ func (m *manager) leftoverOverrideService(ctx context.Context, plan *ReleaseClea
 	case 0:
 		return nil, nil
 	case 1:
-		return &domain.Service{Name: name, RepoPath: repo, WorktreePath: repo, Branch: branches[0]}, nil
+		url, err := m.git.RemoteURL(ctx, repo, m.cfg.ServiceRemote().String())
+		if err != nil {
+			return nil, err
+		}
+		return &domain.Service{Name: name, RepoPath: repo, WorktreePath: repo, Branch: branches[0], RemoteURL: url}, nil
 	}
 	slices.Sort(branches)
 	plan.block("task %s service %s has several task branches %s", taskID, name, strings.Join(branches, ", "))
