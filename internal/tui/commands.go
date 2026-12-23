@@ -874,7 +874,6 @@ type ExplanationMsg struct {
 	Subject string
 	// TaskID is the task whose recorded failure the request describes; empty for any other request.
 	TaskID      string
-	failure     *taskFailure // exact record allocated by noteFailure; opaque to the command
 	Request     ai.FailureRequest
 	Explanation ai.Explanation
 	Err         error

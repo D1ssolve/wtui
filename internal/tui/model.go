@@ -31,6 +31,7 @@ type Model struct {
 	MetadataGenerator  task.MetadataGenerator
 	assistant          ai.Assistant
 	explaining         bool
+	pendingFailure     *taskFailure
 	metadataRequest    *metadataRequest
 	metadataGeneration uint64
 	cfg                *config.Config
@@ -493,7 +494,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 			subject, request := m.failureRequest()
 			explain := ExplanationMsg{Subject: subject, Request: request}
 			if t := m.tasksPanel.SelectedTask(); t != nil && request.Scope == ai.FailureScopeTask {
-				explain.TaskID, explain.failure = t.ID, m.taskFailures[t.ID]
+				explain.TaskID, m.pendingFailure = t.ID, m.taskFailures[t.ID]
 			}
 			m.explaining = true
 			m.outputPanel.AppendLine("Asking AI why " + subject + " failed...")
@@ -650,14 +651,16 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 
 	case ExplanationMsg:
 		m.explaining = false
+		pending := m.pendingFailure
+		m.pendingFailure = nil
 		if msg.Err != nil {
 			m.reportFailure("AI explanation", msg.Err)
 			return m, nil
 		}
-		notice := m.explanationNotice(msg)
+		view := m.explanationView(msg, pending)
 		if m.modal != nil {
 			// Never replace an open dialog, such as a close or merge confirmation.
-			if notice != "" {
+			if notice := view.Notice(); notice != "" {
 				m.outputPanel.AppendLine(notice)
 				return m, nil
 			}
@@ -667,11 +670,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if notice != "" {
-			m.modal = modal.NewExplanationNotice(msg.Subject, notice)
-		} else {
-			m.modal = modal.NewExplanationModal(msg.Subject, msg.Request, msg.Explanation)
-		}
+		m.modal = view
 		m.modal.SetTerminalSize(m.width, m.height)
 		return m, nil
 

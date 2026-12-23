@@ -25,13 +25,18 @@ const (
 	loadTaskWorkflowOp     = "Load task workflow"
 )
 
-// taskFailure is the latest failure of one task, as E explains it.
+// taskFailure records a task operation's failure and any subsequent recovery.
 type taskFailure struct {
+	taskID          string
 	op, err, output string
 	// services the failure is about; nil means the whole operation.
 	services  []string
 	seq       uint64
 	recovered bool
+}
+
+func (f *taskFailure) matches(op taskOp) bool {
+	return f != nil && f.taskID == op.taskID && f.op == op.name
 }
 
 // taskOp is the registry entry that attributes output, failures and successes to one operation.
@@ -229,15 +234,20 @@ func (m *Model) noteFailure(err error, services []string) {
 	}
 	m.failureSeq++
 	m.taskFailures[op.taskID] = &taskFailure{
+		taskID:   op.taskID,
 		op:       op.name,
 		err:      logutil.RedactURLUserinfo(err.Error()),
 		output:   logutil.RedactURLUserinfo(m.outputPanel.TextOf(op.tag, op.start, taskFailureOutputLines)),
 		services: services,
 		seq:      m.failureSeq,
 	}
+	// Follow the requested operation even if a different failure later takes the task slot.
+	if m.pendingFailure.matches(op) {
+		m.pendingFailure = m.taskFailures[op.taskID]
+	}
 }
 
-// noteSuccess marks the task's latest failure recovered when the handled message reports full
+// noteSuccess marks the latest or pending failure recovered when the handled message reports full
 // success of the same operation covering every failed service; covered nil means the whole
 // operation. Partial, skipped, blocked or waiting results must not call it.
 func (m *Model) noteSuccess(covered []string) {
@@ -248,9 +258,12 @@ func (m *Model) noteSuccess(covered []string) {
 	if covered == nil {
 		covered = op.scope()
 	}
-	f, ok := m.taskFailures[op.taskID]
-	if !ok || f.op != op.name {
-		return
+	f := m.taskFailures[op.taskID]
+	if !f.matches(op) {
+		if !m.pendingFailure.matches(op) {
+			return
+		}
+		f = m.pendingFailure
 	}
 	if covered != nil && (f.services == nil || slices.ContainsFunc(f.services, func(s string) bool { return !slices.Contains(covered, s) })) {
 		return
@@ -258,16 +271,17 @@ func (m *Model) noteSuccess(covered []string) {
 	f.recovered = true
 }
 
-// Only the update loop reads the bound record. A replacement must not erase
-// a success already observed for this request, or lend it a later success.
-func (m Model) explanationNotice(msg ExplanationMsg) string {
-	if msg.Request.Recovered || msg.failure != nil && msg.failure.recovered {
-		return modal.RecoveredLine(msg.Request.Operation)
+// Recovery belongs to the operation. Advice additionally requires the same current error.
+func (m Model) explanationView(msg ExplanationMsg, pending *taskFailure) *modal.ExplanationModal {
+	if msg.TaskID != "" {
+		msg.Request.Recovered = pending != nil && pending.recovered
+		current := m.taskFailures[msg.TaskID]
+		sameFailure := current != nil && logutil.RedactURLUserinfo(current.op) == msg.Request.Operation && current.err == msg.Request.Error
+		if !msg.Request.Recovered && !sameFailure {
+			return modal.NewExplanationNotice(msg.Subject, modal.SupersededLine(msg.Request.Operation))
+		}
 	}
-	if msg.TaskID != "" && m.taskFailures[msg.TaskID] != msg.failure {
-		return modal.SupersededLine(msg.Request.Operation)
-	}
-	return ""
+	return modal.NewExplanationModal(msg.Subject, msg.Request, msg.Explanation)
 }
 
 // scope is the services an operation is about: those declared at its start, else the service its

@@ -99,6 +99,13 @@ func TestE2E_ExplanationAnswerFollowsTheFailureRecordAsItIsNow(t *testing.T) {
 		}
 	}
 	loadErr, syncErr := errors.New("git remote get-url origin: exit status 2"), errors.New("sync conflict in api")
+	browse := func(m Model) Model {
+		for _, key := range []string{"j", "k"} {
+			updated, selection := m.Update(sendKey(key))
+			m = feedTasksAndSelectionReads(updated.(Model), selection())
+		}
+		return m
+	}
 	closeFails := func(m Model) Model {
 		if _, r := m.failureRequest(); !r.Recovered {
 			t.Error("workflow did not recover before close")
@@ -112,19 +119,25 @@ func TestE2E_ExplanationAnswerFollowsTheFailureRecordAsItIsNow(t *testing.T) {
 	}
 	const sync = "Sync task"
 	for _, tc := range []struct {
-		name       string
-		op         string
-		failed     event
-		meanwhile  []event
-		recovered  bool
-		superseded bool
+		name                string
+		op                  string
+		failed              event
+		meanwhile           []event
+		recoveredAtDispatch bool
+		recovered           bool
+		superseded          bool
 	}{
 		{name: "nothing happens", op: loadTaskWorkflowOp, failed: workflowLoad(loadErr)},
 		{name: "the operation succeeds", op: loadTaskWorkflowOp, failed: workflowLoad(loadErr), meanwhile: []event{workflowLoad(nil)}, recovered: true},
 		{name: "another operation of the task succeeds", op: loadTaskWorkflowOp, failed: workflowLoad(loadErr), meanwhile: []event{command("A", "Push task A", nil)}},
-		{name: "the operation fails again", op: loadTaskWorkflowOp, failed: workflowLoad(loadErr), meanwhile: []event{workflowLoad(loadErr)}, superseded: true},
-		{name: "the operation succeeds, then fails again", op: loadTaskWorkflowOp, failed: workflowLoad(loadErr), meanwhile: []event{workflowLoad(nil), workflowLoad(loadErr)}, recovered: true},
-		{name: "the operation fails again, then succeeds", op: loadTaskWorkflowOp, failed: workflowLoad(loadErr), meanwhile: []event{workflowLoad(loadErr), workflowLoad(nil)}, superseded: true},
+		{name: "the operation fails again", op: loadTaskWorkflowOp, failed: workflowLoad(loadErr), meanwhile: []event{browse}},
+		{name: "the operation succeeds, then fails again", op: loadTaskWorkflowOp, failed: workflowLoad(loadErr), meanwhile: []event{workflowLoad(nil), workflowLoad(loadErr)}},
+		{name: "already recovered at dispatch then fails again", op: loadTaskWorkflowOp, failed: rexThenRecoveredWorkflow, meanwhile: []event{workflowLoad(loadErr)}, recoveredAtDispatch: true},
+		{name: "the operation fails again, then succeeds", op: loadTaskWorkflowOp, failed: workflowLoad(loadErr), meanwhile: []event{workflowLoad(loadErr), workflowLoad(nil)}, recovered: true},
+		{name: "another operation fails", op: loadTaskWorkflowOp, failed: workflowLoad(loadErr), meanwhile: []event{command("A", sync, loadErr)}, superseded: true},
+		{name: "the operation fails differently", op: loadTaskWorkflowOp, failed: workflowLoad(loadErr), meanwhile: []event{workflowLoad(nil), workflowLoad(errors.New("missing branch"))}, superseded: true},
+		{name: "another operation fails before recovery", op: loadTaskWorkflowOp, failed: workflowLoad(loadErr), meanwhile: []event{command("A", sync, syncErr), workflowLoad(nil)}, recovered: true},
+		{name: "another operation fails after relapse", op: loadTaskWorkflowOp, failed: workflowLoad(loadErr), meanwhile: []event{workflowLoad(nil), workflowLoad(loadErr), command("A", sync, syncErr)}, superseded: true},
 		{name: "workflow recovers then close validation fails", op: loadTaskWorkflowOp, failed: workflowLoad(loadErr), meanwhile: []event{workflowLoad(nil), closeFails}, recovered: true},
 		{name: "the operation succeeds after another task is selected", op: sync, failed: command("A", sync, syncErr), meanwhile: []event{selectTask("B"), command("A", sync, nil)}, recovered: true},
 		{name: "only the task selected meanwhile has recovered", op: sync, failed: command("A", sync, syncErr), meanwhile: []event{command("B", sync, syncErr), command("B", sync, nil), selectTask("B")}},
@@ -132,9 +145,10 @@ func TestE2E_ExplanationAnswerFollowsTheFailureRecordAsItIsNow(t *testing.T) {
 		for _, surface := range explanationSurfaces {
 			t.Run(tc.name+"/"+surface.name, func(t *testing.T) {
 				assistant := &adviceAssistant{steps: assistantRepairStep}
-				m, reply := explainSelected(t, tc.failed(taskFailureModel(t, assistant, "A", "B")))
-				if assistant.got.Operation != tc.op || assistant.got.Recovered {
-					t.Fatalf("fixture: request = %+v, want the unrecovered %q failure", assistant.got, tc.op)
+				mgr := &flakyWorkflowManager{mockManager: &mockManager{}, workflowErr: errors.New(loadErr.Error())}
+				m, reply := explainSelected(t, tc.failed(taskFailureModelWith(t, mgr, assistant, "A", "B")))
+				if assistant.got.Operation != tc.op || assistant.got.Recovered != tc.recoveredAtDispatch {
+					t.Fatalf("fixture: request = %+v, want %q recovered=%v", assistant.got, tc.op, tc.recoveredAtDispatch)
 				}
 				for _, happen := range tc.meanwhile {
 					m = happen(m)
@@ -153,7 +167,7 @@ func TestE2E_ExplanationAnswerFollowsTheFailureRecordAsItIsNow(t *testing.T) {
 				if tc.recovered && (!recoveredLine || assistantTexts != 0) {
 					t.Fatalf("shown:\n%s\nwant the recovered line and no assistant text", shown)
 				}
-				if !tc.recovered && (recoveredLine || assistantTexts != 1+len(assistantRepairStep)) {
+				if !tc.recovered && (recoveredLine || strings.Contains(shown, modal.SupersededLine(tc.op)) || assistantTexts != 1+len(assistantRepairStep)) {
 					t.Fatalf("shown:\n%s\nwant the assistant's cause and step and no recovered line", shown)
 				}
 			})

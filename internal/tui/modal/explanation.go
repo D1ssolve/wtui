@@ -27,6 +27,9 @@ func NewExplanationModal(subject string, request ai.FailureRequest, explanation 
 	return &ExplanationModal{subject: subject, explanation: explanation}
 }
 
+// Notice is the local text to show instead of assistant advice in the output panel.
+func (m *ExplanationModal) Notice() string { return m.notice }
+
 func NewExplanationNotice(subject, notice string) *ExplanationModal {
 	return &ExplanationModal{subject: subject, notice: notice}
 }
