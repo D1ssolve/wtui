@@ -52,7 +52,7 @@ func (m *manager) proveAcceptedTaskPreparation(ctx context.Context, svc domain.R
 	}
 	finalAccepted := false
 	for _, fb := range svc.FeatureBranches {
-		if err := m.checkConfirmedTaskRule(svc, fb); err != nil {
+		if err := m.checkConfirmedTaskRule(ctx, svc, fb); err != nil {
 			return err
 		}
 		if fb.TaskMergeStatus != taskMergeStatusMerged || !fb.Merged || fb.TaskMergeMRNumber <= 0 || strings.TrimSpace(fb.TaskMergeHeadSHA) == "" || strings.TrimSpace(fb.MergeRef) == "" {

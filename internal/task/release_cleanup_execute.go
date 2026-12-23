@@ -144,7 +144,7 @@ func (m *manager) executeReleaseCleanupStep(ctx context.Context, plan ReleaseCle
 			return os.RemoveAll(step.path)
 		}
 		return removeKnownEntriesOrPreserve(step.path, cleanupStepPaths(plan.steps, cleanupTaskWorktree, step.path))
-	case cleanupLocalTaskBranch, cleanupLocalReleaseBranch:
+	case cleanupLocalTaskBranch, cleanupLocalReleaseBranch, cleanupOverrideTaskBranch:
 		if err := m.recheckCleanupTargets(ctx, step); err != nil {
 			return err
 		}

@@ -27,13 +27,17 @@ func (m *manager) ProposeReleaseVersions(ctx context.Context, taskIDs []string) 
 		}
 		seenTasks[taskID] = struct{}{}
 
+		scoped, err := m.forTask(ctx, taskID)
+		if err != nil {
+			return nil, fmt.Errorf("propose release versions: %w", err)
+		}
 		services, err := m.ListServices(ctx, taskID)
 		if err != nil {
 			return nil, fmt.Errorf("propose release versions for task %s: %w", taskID, err)
 		}
 		for _, svc := range services {
 			name := strings.TrimSpace(svc.Name)
-			if name == "" {
+			if _, skipped := releaseOverrideSkip(scoped.flow, taskID, svc.Name); name == "" || skipped {
 				continue
 			}
 

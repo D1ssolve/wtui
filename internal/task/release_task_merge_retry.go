@@ -177,7 +177,7 @@ func (m *manager) completeAcceptedPreparation(ctx context.Context, release domai
 }
 
 func (m *manager) planReleaseTaskMergeRetryRow(ctx context.Context, svc domain.ReleaseService, fb domain.ReleaseFeatureBranch, client forge.ForgeClient, repo string) (ReleaseTaskMergeRow, releaseTaskMergeStep, error) {
-	if err := m.checkConfirmedTaskRule(svc, fb); err != nil {
+	if err := m.checkConfirmedTaskRule(ctx, svc, fb); err != nil {
 		return ReleaseTaskMergeRow{}, releaseTaskMergeStep{}, err
 	}
 	if fb.TaskMergeMRNumber == 0 {

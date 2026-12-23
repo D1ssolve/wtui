@@ -690,8 +690,12 @@ func loadReleaseVersionsCmd(mgr task.Manager, taskIDs []string, generation uint6
 		if err != nil {
 			return CommandDoneMsg{Generation: generation, Err: err, Op: "Load release versions"}
 		}
+		skipped, err := task.ReleaseOverrideSkips(ctx, mgr, taskIDs)
+		if err != nil {
+			return CommandDoneMsg{Generation: generation, Err: err, Op: "Load release versions"}
+		}
 
-		return panels.ReleaseVersionsLoadedMsg{Versions: versions}
+		return panels.ReleaseVersionsLoadedMsg{Versions: versions, Skipped: skipped}
 	}
 }
 

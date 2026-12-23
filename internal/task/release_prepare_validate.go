@@ -46,8 +46,8 @@ func confirmReleaseTaskMergeRows(release *domain.Release, plan *ReleaseTaskMerge
 }
 
 // Older confirmations predate service overrides and used the global merge method.
-func (m *manager) checkConfirmedTaskRule(svc domain.ReleaseService, fb domain.ReleaseFeatureBranch) error {
-	if err := m.checkReleaseTaskRule(svc.Name, fb.Branch, svc.IntegrationBranch); err != nil {
+func (m *manager) checkConfirmedTaskRule(ctx context.Context, svc domain.ReleaseService, fb domain.ReleaseFeatureBranch) error {
+	if err := m.checkReleaseTaskRule(ctx, fb.TaskID, svc.Name, fb.Branch, svc.IntegrationBranch); err != nil {
 		return err
 	}
 	method := fb.TaskMergeMethod
@@ -84,7 +84,7 @@ func releaseTaskMergeTargetKey(repoPath, targetBranch string) string {
 }
 
 func (m *manager) validateReleaseTaskMergeStep(ctx context.Context, step releaseTaskMergeStep, targets map[string]string) error {
-	if err := m.checkReleaseTaskRule(step.ServiceName, step.Branch, step.TargetBranch); err != nil {
+	if err := m.checkReleaseTaskRule(ctx, step.TaskID, step.ServiceName, step.Branch, step.TargetBranch); err != nil {
 		return err
 	}
 	if step.MergeMethod != m.mergeMethodForBranch(step.ServiceName, step.Branch) {
@@ -133,11 +133,19 @@ func (m *manager) validateReleaseTaskMergeStep(ctx context.Context, step release
 }
 
 // integrate_tasks can only accept a task MR into the release integration branch.
-func (m *manager) checkReleaseTaskRule(service, branch, integration string) error {
+// A task override delivers its service outside the release, so it never blocks.
+func (m *manager) checkReleaseTaskRule(ctx context.Context, taskID, service, branch, integration string) error {
 	if m.flow == nil {
 		return nil
 	}
-	rule, ok := m.flow.ServiceOverride(service, gitflow.DetectBranchType(branch, m.flow))
+	scoped, err := m.forTask(ctx, taskID)
+	if err != nil {
+		return fmt.Errorf("integrate_tasks: %w", err)
+	}
+	if _, ok := releaseOverrideSkip(scoped.flow, taskID, service); ok {
+		return nil
+	}
+	rule, ok := scoped.flow.ServiceOverride(service, gitflow.DetectBranchType(branch, scoped.flow))
 	if ok && (rule.CloseStrategy != gitflow.CloseStrategyReviewRequest || len(rule.ReviewTargets) != 1 || rule.ReviewTargets[0] != integration) {
 		return fmt.Errorf("integrate_tasks: %s/%s needs a single review into %s; configured close: %s", service, branch, integration, gitflow.DescribeSteps(rule.Close, ", "))
 	}

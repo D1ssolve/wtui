@@ -2,6 +2,7 @@ package modal
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/D1ssolve/wtui/internal/domain"
+	"github.com/D1ssolve/wtui/internal/task"
 	"github.com/D1ssolve/wtui/internal/tui/panels"
 )
 
@@ -698,5 +700,46 @@ func TestCreateReleaseDialog_TagDescriptionEditor_SavesMultilineAndCancelsEdits(
 	}
 	if d.inputRows[0].description != "Summary\nDetails" {
 		t.Fatalf("cancel changed description to %q", d.inputRows[0].description)
+	}
+}
+
+func TestCreateReleaseDialog_TaskOverrideSkippedServiceGetsNoVersionInput(t *testing.T) {
+	skip := task.ReleaseOverrideSkip{TaskID: "ITPR-804", Service: "api", Into: "hotfix/x", ThenInto: "release/3.5.0"}
+	for _, tc := range []struct {
+		name   string
+		tasks  []domain.Task
+		inputs []string
+		submit map[string]string
+	}{
+		{"mixed task", []domain.Task{{ID: "ITPR-804", Phase: "feature", Services: []domain.Service{{Name: "api"}, {Name: "web"}}}}, []string{"web"}, map[string]string{"web": "1.0.0"}},
+		{"shipped by another task", []domain.Task{
+			{ID: "ITPR-804", Phase: "feature", Services: []domain.Service{{Name: "api"}, {Name: "web"}}},
+			{ID: "ITPR-900", Phase: "feature", Services: []domain.Service{{Name: "api"}}},
+		}, []string{"web", "api"}, map[string]string{"api": "2.0.0", "web": "1.0.0"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := NewCreateReleaseDialog(tc.tasks, 200, 40)
+			for range tc.tasks {
+				d.Update(sendKey(" "))
+				d.Update(sendKey("j"))
+			}
+			d.Update(sendSpecialKey(tea.KeyEnter))
+			d.Update(panels.ReleaseVersionsLoadedMsg{Versions: map[string]string{"api": "2.0.0", "web": "1.0.0"}, Skipped: []task.ReleaseOverrideSkip{skip}})
+			var inputs []string
+			for _, row := range d.inputRows {
+				inputs = append(inputs, row.serviceName)
+			}
+			if !slices.Equal(inputs, tc.inputs) {
+				t.Fatalf("inputs = %v, want %v", inputs, tc.inputs)
+			}
+			if view := stripAnsi(d.View()); !strings.Contains(view, skip.String()) {
+				t.Fatalf("override row missing:\n%s", view)
+			}
+			_, cmd := d.Update(sendSpecialKey(tea.KeyEnter))
+			sub, ok := execCmd(cmd).(SubmitCreateReleaseMsg)
+			if !ok || d.err != "" || !maps.Equal(sub.Versions, tc.submit) {
+				t.Fatalf("submit = %#v err=%q, want versions %v", sub, d.err, tc.submit)
+			}
+		})
 	}
 }

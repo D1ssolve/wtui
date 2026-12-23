@@ -20,6 +20,7 @@ const (
 
 type ReleaseTaskMergePlan struct {
 	Rows                     []ReleaseTaskMergeRow
+	Skipped                  []ReleaseOverrideSkip
 	steps                    []releaseTaskMergeStep
 	input                    string
 	config                   string
@@ -106,7 +107,7 @@ func (m *manager) planReleaseTaskMerges(ctx context.Context, plan releasePlan) (
 		}
 	}
 	sortReleaseTaskMergeRows(rows, steps)
-	return ReleaseTaskMergePlan{Rows: rows, steps: steps, input: releaseTaskMergeInput(plan), config: m.releaseTaskMergeConfigInput()}, nil
+	return ReleaseTaskMergePlan{Rows: rows, Skipped: plan.Skipped, steps: steps, input: releaseTaskMergeInput(plan), config: m.releaseTaskMergeConfigInput()}, nil
 }
 
 func sortReleaseTaskMergeRows(rows []ReleaseTaskMergeRow, steps []releaseTaskMergeStep) {
@@ -131,7 +132,7 @@ func sortReleaseTaskMergeRows(rows []ReleaseTaskMergeRow, steps []releaseTaskMer
 }
 
 func (m *manager) planReleaseTaskMergeRow(ctx context.Context, svc domain.ReleaseService, fb domain.ReleaseFeatureBranch, targetSHA string) (ReleaseTaskMergeRow, releaseTaskMergeStep, error) {
-	if err := m.checkReleaseTaskRule(svc.Name, fb.Branch, svc.IntegrationBranch); err != nil {
+	if err := m.checkReleaseTaskRule(ctx, fb.TaskID, svc.Name, fb.Branch, svc.IntegrationBranch); err != nil {
 		return ReleaseTaskMergeRow{}, releaseTaskMergeStep{}, err
 	}
 	client, err := m.forgeClientForReleaseService(ctx, svc)

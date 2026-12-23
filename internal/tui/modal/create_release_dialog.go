@@ -3,6 +3,7 @@ package modal
 import (
 	"fmt"
 	"github.com/D1ssolve/wtui/internal/tui/theme"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -72,6 +73,8 @@ type CreateReleaseDialog struct {
 
 	loadingVersions bool
 	pendingVersions map[string]string
+	// skipped services ship through task overrides: no version, read-only row.
+	skipped []task.ReleaseOverrideSkip
 
 	width  int
 	height int
@@ -161,6 +164,8 @@ func (d *CreateReleaseDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
 		d.SetTerminalSize(m.Width, m.Height)
 		return d, nil
 	case panels.ReleaseVersionsLoadedMsg:
+		d.skipped = m.Skipped
+		d.rebuildServiceInputs()
 		d.applyVersions(m.Versions)
 		return d, nil
 	}
@@ -435,6 +440,9 @@ func (d *CreateReleaseDialog) View() string {
 		}
 		line(style, marker+" "+releaseLine(row.serviceName, width/3)+" "+releaseLine(row.proposed, width/4)+" → "+row.value)
 	}
+	for _, skip := range d.skipped {
+		line(dimStyle, "  "+skip.String())
+	}
 	field, fieldError := "", d.err
 	if !d.titleFocused && len(d.inputRows) > 0 {
 		row := d.inputRows[d.inputCursor]
@@ -575,7 +583,7 @@ func (d *CreateReleaseDialog) rebuildServiceInputs() {
 			if name == "" {
 				continue
 			}
-			if _, exists := selected[name]; exists {
+			if _, exists := selected[name]; exists || d.skippedService(row.task.ID, name) {
 				continue
 			}
 			selected[name] = struct{}{}
@@ -595,6 +603,10 @@ func (d *CreateReleaseDialog) rebuildServiceInputs() {
 	if d.inputCursor >= len(d.inputRows) {
 		d.inputCursor = 0
 	}
+}
+
+func (d *CreateReleaseDialog) skippedService(taskID, service string) bool {
+	return slices.ContainsFunc(d.skipped, func(s task.ReleaseOverrideSkip) bool { return s.TaskID == taskID && s.Service == service })
 }
 
 func (d *CreateReleaseDialog) moveInputCursor(step int) {
@@ -807,7 +819,7 @@ func (d *CreateReleaseDialog) visibleRows() int {
 	if d.phase == phaseTaskSelect {
 		return max(1, height-5)
 	}
-	return max(1, height-8-lipgloss.Height(d.MetadataView()))
+	return max(1, height-8-len(d.skipped)-lipgloss.Height(d.MetadataView()))
 }
 
 func (d *CreateReleaseDialog) MetadataRequest() (task.MetadataRequest, bool) {

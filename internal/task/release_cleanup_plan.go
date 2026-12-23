@@ -45,7 +45,34 @@ type ReleaseCleanupPreview struct {
 	Selection ReleaseCleanupSelection
 	Tasks     []string
 	Services  []ReleaseCleanupServicePreview
+	// Overrides lists removed tasks' services that task overrides deliver.
+	Overrides []ReleaseCleanupOverride
 	Blockers  []string
+}
+
+// ReleaseCleanupOverride is a service of a removed task that the release did
+// not ship because a task override delivers it into Into, then ThenInto.
+type ReleaseCleanupOverride struct {
+	TaskID   string
+	Service  string
+	Into     string
+	ThenInto string
+	// Pending keeps the task directory, its metadata and this worktree.
+	Pending bool
+	// Blocker says why delivery could not be proven; it implies Pending.
+	Blocker string
+}
+
+func (o ReleaseCleanupOverride) String() string {
+	switch {
+	case o.Blocker != "":
+		return fmt.Sprintf("%s: kept, %s: %s", o.TaskID, o.Service, o.Blocker)
+	case o.Pending && o.ThenInto != "":
+		return fmt.Sprintf("%s: kept, %s follow-up into %s pending", o.TaskID, o.Service, o.ThenInto)
+	case o.Pending:
+		return fmt.Sprintf("%s: kept, %s review into %s pending", o.TaskID, o.Service, o.Into)
+	}
+	return o.TaskID + ": " + ReleaseOverrideSkip{Service: o.Service, Into: o.Into, ThenInto: o.ThenInto}.String()
 }
 
 type ReleaseCleanupPlan struct {
@@ -62,6 +89,9 @@ const (
 	cleanupReleaseWorktree releaseCleanupStepKind = iota
 	cleanupTaskWorktree
 	cleanupOrphanWorktree
+	// cleanupOverrideTaskBranch deletes an override service's local branch
+	// before its task directory and metadata, so a retry can still find it.
+	cleanupOverrideTaskBranch
 	cleanupTaskDirectory
 	cleanupLocalTaskBranch
 	cleanupLocalReleaseBranch
@@ -118,6 +148,7 @@ func cloneCleanupPreview(src ReleaseCleanupPreview) ReleaseCleanupPreview {
 	dst := src
 	dst.Tasks = slices.Clone(src.Tasks)
 	dst.Blockers = slices.Clone(src.Blockers)
+	dst.Overrides = slices.Clone(src.Overrides)
 	dst.Services = make([]ReleaseCleanupServicePreview, len(src.Services))
 	for i := range src.Services {
 		dst.Services[i] = src.Services[i]
@@ -209,6 +240,17 @@ func (m *manager) planReleaseCleanup(ctx context.Context, releaseID string, sele
 	slices.SortFunc(services, func(a, b domain.ReleaseService) int { return strings.Compare(a.Name, b.Name) })
 	plan.preview.Tasks = slices.Clone(tasks)
 	worktreesByRepo := make(map[string][]git.WorktreeEntry)
+	overrides := make(map[string]map[string]gitflow.TaskServiceOverride)
+	if selection.RemoveTasks {
+		for _, taskID := range tasks {
+			if validateTaskID(taskID) != nil {
+				continue
+			}
+			if overrides[taskID], err = m.ServiceFlowOverrides(ctx, taskID); err != nil {
+				return plan, fmt.Errorf("cleanup task %s: %w", taskID, err)
+			}
+		}
+	}
 
 	for _, svc := range services {
 		if err := ctx.Err(); err != nil {
@@ -282,6 +324,9 @@ func (m *manager) planReleaseCleanup(ctx context.Context, releaseID string, sele
 			return strings.Compare(a.Branch, b.Branch)
 		})
 		for _, fb := range features {
+			if _, ok := overrides[fb.TaskID][svc.Name]; ok {
+				continue // planned with the task's other override services
+			}
 			if !m.cleanupBranchOwnedByTask(fb.TaskID, fb.Branch) {
 				plan.block("task %s service %s branch %s is outside task branch ownership", fb.TaskID, svc.Name, fb.Branch)
 				continue
@@ -316,14 +361,24 @@ func (m *manager) planReleaseCleanup(ctx context.Context, releaseID string, sele
 		_ = taskServices
 	}
 
+	taskKept := false
 	if selection.RemoveTasks {
 		for _, taskID := range tasks {
+			kept, err := m.planReleaseOverrideServices(ctx, &plan, taskID, overrides[taskID], selection)
+			if err != nil {
+				return plan, fmt.Errorf("cleanup task %s: %w", taskID, err)
+			}
+			if kept {
+				taskKept = true
+				continue
+			}
 			path := filepath.Join(m.cfg.TasksRoot, taskID)
 			_, statErr := os.Stat(path)
 			plan.steps = append(plan.steps, releaseCleanupStep{kind: cleanupTaskDirectory, description: "remove task directory " + path, path: path, noop: os.IsNotExist(statErr)})
 		}
 	}
-	if selection.RemoveRelease {
+	// The manifest stays while a task is kept: a later release cleanup finishes it.
+	if selection.RemoveRelease && !taskKept {
 		plan.steps = append(plan.steps, releaseCleanupStep{kind: cleanupReleaseDirectory, description: "remove release directory " + releaseDir, path: releaseDir})
 	}
 	slices.SortFunc(plan.preview.Services, func(a, b ReleaseCleanupServicePreview) int { return strings.Compare(a.Name, b.Name) })
