@@ -76,6 +76,6 @@
 
 ## 10. Archive OpenSpec change task-service-flow-override
 
-- [ ] 10.1 Confirm `openspec instructions apply --change task-service-flow-override --json` shows 0 remaining tasks before archiving
-- [ ] 10.2 Run `openspec archive task-service-flow-override --yes` and verify the change moved under `openspec/changes/archive/`
-- [ ] 10.3 Replace the placeholder Purpose in each new `openspec/specs/<capability>/spec.md` with the purpose from proposal.md and verify `openspec validate --specs --strict` exits 0
+- [x] 10.1 Confirm `openspec instructions apply --change task-service-flow-override --json` shows 0 remaining tasks before archiving
+- [x] 10.2 Run `openspec archive task-service-flow-override --yes` and verify the change moved under `openspec/changes/archive/`
+- [x] 10.3 Replace the placeholder Purpose in each new `openspec/specs/<capability>/spec.md` with the purpose from proposal.md and verify `openspec validate --specs --strict` exits 0
