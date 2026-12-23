@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -59,25 +60,42 @@ func (m *Model) reportFailure(op string, err error, attrs ...slog.Attr) {
 		action = m.diagnosisAction()
 	}
 	m.outputPanel.AppendLine("Next: " + m.inContext(action))
-	m.lastFailureMark = m.outputPanel.Len()
+	m.markFailureEnd()
 }
 
 func (m *Model) reportFailureNext(op string, err error, action string) {
 	m.logger.Error("operation failed", "op", op, "err", err.Error())
 	m.outputPanel.AppendLine(op + " failed: " + failureCause(err))
 	m.outputPanel.AppendLine("Next: " + action)
-	m.lastFailureMark = m.outputPanel.Len()
+	m.markFailureEnd()
+}
+
+// markFailureEnd starts the next failure's output after this one. A background failure while an
+// operation runs leaves the mark alone, so it cannot cut that operation's own output.
+func (m *Model) markFailureEnd() {
+	if !m.opRunning {
+		m.outputMark = m.outputPanel.Len()
+	}
+}
+
+// failureStart is where the output of a failure reported now begins: where the operation that
+// just finished started, or, while another operation runs, only the lines reported from here on.
+func (m *Model) failureStart() int {
+	if m.opRunning {
+		return m.outputPanel.Len()
+	}
+	return m.outputMark
 }
 
 // reportTaskFailure reports like reportFailure and records the failure as the task's latest one.
 func (m *Model) reportTaskFailure(taskID, op string, err error, attrs ...slog.Attr) {
-	start := m.lastFailureMark
+	start := m.failureStart()
 	m.reportFailure(op, err, attrs...)
 	m.recordTaskFailure(taskID, op, err, start)
 }
 
-// recordTaskFailure snapshots the output since the previous failure now, so later output or
-// another task's failure cannot change what E explains for this task.
+// recordTaskFailure snapshots the operation's output now, so later output or another task's
+// failure cannot change what E explains for this task.
 func (m *Model) recordTaskFailure(taskID, op string, err error, start int) {
 	if taskID == "" {
 		return
@@ -126,7 +144,7 @@ func (m *Model) reportNext(err error) {
 		action = m.diagnosisAction()
 	}
 	m.outputPanel.AppendLine("Next: " + m.inContext(action))
-	m.lastFailureMark = m.outputPanel.Len()
+	m.markFailureEnd()
 }
 
 func (m Model) inContext(action string) string {
@@ -176,7 +194,38 @@ func (m *Model) reportServiceNext(failures []serviceFailure, fallback string) {
 		}
 		m.outputPanel.AppendLine("Next: " + m.inContext(action) + " (for " + scope + ")")
 	}
-	m.lastFailureMark = m.outputPanel.Len()
+	m.markFailureEnd()
+}
+
+// reportPartialFailure reports a partly failed init or add and records it for the task.
+func (m *Model) reportPartialFailure(result task.PartialFailureResult, op string, err error, start int) {
+	failures := partialServiceFailures(result, err)
+	m.reportServiceNext(failures, "")
+	if failed := serviceFailuresError(failures); failed != nil {
+		err = failed
+	}
+	if err != nil {
+		m.recordTaskFailure(result.TaskID, op, err, start)
+	}
+}
+
+func serviceFailuresError(failures []serviceFailure) error {
+	errs := make([]error, len(failures))
+	for i, f := range failures {
+		errs[i] = fmt.Errorf("%s: %w", f.name, f.err)
+	}
+	return errors.Join(errs...)
+}
+
+// closeStepFailure reports the failed steps of a close that continued past errors and returned none.
+func closeStepFailure(result task.CloseTaskResult) error {
+	var errs []error
+	for _, step := range result.Steps {
+		if step.Status == task.StepStatusFailed {
+			errs = append(errs, errors.New(step.Name+": "+step.Message))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func partialServiceFailures(result task.PartialFailureResult, fallback error) []serviceFailure {
@@ -199,6 +248,7 @@ func failureCause(err error) string {
 }
 
 func (m *Model) reportTaskMerge(msg TaskMergeDoneMsg) {
+	start := m.failureStart()
 	for _, line := range msg.Result.Steps {
 		m.outputPanel.AppendLine(line)
 	}
@@ -214,6 +264,7 @@ func (m *Model) reportTaskMerge(msg TaskMergeDoneMsg) {
 		}
 		m.outputPanel.AppendLine("Merge task MRs finished with errors.")
 		m.reportServiceNext(failures, "")
+		m.recordTaskFailure(msg.Result.TaskID, "Merge task MRs", serviceFailuresError(failures), start)
 	default:
 		m.recordTaskSuccess(msg.Result.TaskID, "Merge task MRs")
 		m.outputPanel.AppendLine("Merge task MRs done.")

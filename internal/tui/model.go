@@ -80,11 +80,11 @@ type Model struct {
 	taskWorkflow           *domain.WorkflowSummary
 	taskWorkflowTaskID     string
 	releaseWorkflow        *domain.WorkflowSummary
-	// taskFailures holds each task's latest failure for E; lastFailureMark is the output
-	// position after the latest reported failure of any kind.
+	// taskFailures holds each task's latest failure for E; outputMark is the output position
+	// where the output of the next failure starts (see update and markFailureEnd).
 	taskFailures              map[string]taskFailure
 	failureSeq                uint64
-	lastFailureMark           int
+	outputMark                int
 	waitRefresh               waitRefresh
 	mergeInspectionGeneration uint64
 	mergeInspection           *mergeInspectionRequest
@@ -270,7 +270,21 @@ func (m Model) Init() tea.Cmd {
 	)
 }
 
+// update attributes output to operations for failure snapshots: a foreground operation's output
+// starts where the message that started it was handled and ends where it finished.
 func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
+	start, running, generation := m.outputPanel.Len(), m.opRunning, m.operationGeneration
+	m, cmd := m.handle(msg)
+	switch {
+	case m.opRunning && m.operationGeneration != generation:
+		m.outputMark = start
+	case running && !m.opRunning:
+		m.outputMark = m.outputPanel.Len()
+	}
+	return m, cmd
+}
+
+func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 	if done, ok := msg.(workflowApplyDoneMsg); ok {
 		return m.finishWorkflowApply(done)
 	}
@@ -1630,6 +1644,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		if msg.Generation != m.taskWorkflowGeneration || selected == nil || selected.ID != msg.TaskID {
 			return m, nil
 		}
+		m.recordTaskSuccess(msg.TaskID, loadServicesOp(msg.TaskID))
 		m.servicesPanel.SetServices(msg.TaskID, msg.Services)
 		m.recalculateDimensions()
 		return m, nil
@@ -1724,9 +1739,10 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		m.mergeInspection = nil
 		m.opRunning = false
 		if msg.Err != nil {
-			m.reportFailure("Inspect task MRs", msg.Err)
+			m.reportTaskFailure(msg.TaskID, "Inspect task MRs", msg.Err)
 			return m, nil
 		}
+		m.recordTaskSuccess(msg.TaskID, "Inspect task MRs")
 		inspected := msg.Inspection.Services
 		if request.serviceName != "" {
 			inspected = nil
@@ -1736,7 +1752,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 				}
 			}
 			if len(inspected) == 0 {
-				m.reportFailure("Inspect service MR", task.ErrServiceNotFound)
+				m.reportTaskFailure(msg.TaskID, "Inspect service MR", task.ErrServiceNotFound)
 				return m, nil
 			}
 		}
@@ -1881,12 +1897,13 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		m.taskCleanupRequest = nil
 		m.opRunning = false
 		if msg.Err != nil {
-			m.reportFailure("Plan task cleanup for "+msg.TaskID, msg.Err)
+			m.reportTaskFailure(msg.TaskID, "Plan task cleanup for "+msg.TaskID, msg.Err)
 			if m.cleanupQueueActive() {
 				return m.stopCleanupQueue("")
 			}
 			return m, nil
 		}
+		m.recordTaskSuccess(msg.TaskID, "Plan task cleanup for "+msg.TaskID)
 		preview := msg.Plan.Preview()
 		if preview.TaskID == "" || preview.TaskID != msg.TaskID {
 			if m.cleanupQueueActive() {
@@ -1934,7 +1951,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		}
 		if msg.Err != nil {
 			if !m.taskCleanupForced && !m.taskCleanupRemoteSelected && m.failedTaskCleanupPlan != nil {
-				start := m.lastFailureMark
+				start := m.failureStart()
 				m.reportFailureNext("Task cleanup for "+msg.TaskID, msg.Err, forceCleanupNext)
 				m.recordTaskFailure(msg.TaskID, "Task cleanup for "+msg.TaskID, msg.Err, start)
 				m.modal = modal.NewCleanupForceConfirmModal(msg.TaskID, false, msg.Generation)
@@ -2026,13 +2043,14 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 				m.outputPanel.AppendLine("Validation cancelled for task " + msg.TaskID + ".")
 				return m, nil
 			}
-			return m.update(CommandDoneMsg{Generation: msg.Generation, Err: msg.Err, Op: "Validate task " + msg.TaskID})
+			return m.update(CommandDoneMsg{Generation: msg.Generation, Err: msg.Err, Op: "Validate task " + msg.TaskID, TaskID: msg.TaskID})
 		}
 		if msg.Validation.Blocking {
 			m.pendingSyncTask = nil
 			m.modal = modal.NewValidationErrorModal(msg.Validation, m.width, m.height)
 			return m, nil
 		}
+		m.recordTaskSuccess(msg.TaskID, "Validate task "+msg.TaskID)
 		if m.pendingSyncTask != nil {
 			pending := *m.pendingSyncTask
 			m.pendingSyncTask = nil
@@ -2072,10 +2090,18 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		m.finishOpProgress(msg.Err)
 		closeTask := m.resolveCloseTask(msg.Result.TaskID)
 		m.modal = modal.NewCloseTaskSummaryModal(closeTask, msg.Result, m.width, m.height)
-		if msg.Err != nil {
-			m.reportTaskFailure(msg.Result.TaskID, "Close task", msg.Err)
-		} else {
-			m.recordTaskSuccess(msg.Result.TaskID, "Close task")
+		closeTaskID := msg.Result.TaskID
+		if closeTaskID == "" && m.pendingCloseTask != nil {
+			closeTaskID = m.pendingCloseTask.ID
+		}
+		// A close that continued past errors returns no error, only failed steps; waiting is neither outcome.
+		switch stepErr := closeStepFailure(msg.Result); {
+		case msg.Err != nil:
+			m.reportTaskFailure(closeTaskID, "Close task", msg.Err)
+		case stepErr != nil:
+			m.reportTaskFailure(closeTaskID, "Close task", stepErr)
+		case msg.Result.Success && !msg.DryRun:
+			m.recordTaskSuccess(closeTaskID, "Close task")
 		}
 		m.pendingCloseTask = nil
 		return m, tea.Batch(loadTasksCmd(m.mgr, m.operationGeneration), m.maybeLoadServicesCmd())
@@ -2107,9 +2133,10 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		if msg.Err != nil {
-			m.reportFailure("List tags", msg.Err)
+			m.reportTaskFailure(msg.TaskID, "List tags", msg.Err)
 			return m, nil
 		}
+		m.recordTaskSuccess(msg.TaskID, "List tags")
 		m.modal = modal.NewTagBrowserModal(msg.Tags, m.width, m.height)
 		return m, nil
 
@@ -2119,15 +2146,17 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		}
 		m.opRunning = false
 		if msg.Op == "create_missing_mrs" {
+			op := "Create missing MR/PRs for " + msg.TaskID
 			if msg.Err != nil {
-				m.reportFailure("Create missing MR/PRs for "+msg.TaskID, msg.Err)
+				m.reportTaskFailure(msg.TaskID, op, msg.Err)
 				return m, nil
 			}
 			result, ok := msg.Data.(task.TaskMRCreateResult)
 			if !ok {
-				m.reportFailure("Create missing MR/PRs", errors.New("invalid result"))
+				m.reportTaskFailure(msg.TaskID, op, errors.New("invalid result"))
 				return m, nil
 			}
+			start := m.failureStart()
 			var created, existing, failed int
 			var serviceErrs []serviceFailure
 			var confirmItems []modal.MRCreateConfirmItem
@@ -2159,12 +2188,19 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 				m.modal.SetTerminalSize(m.width, m.height)
 			}
 			m.reportServiceNext(serviceErrs, "")
+			if err := serviceFailuresError(serviceErrs); err != nil {
+				m.recordTaskFailure(msg.TaskID, op, err, start)
+			} else {
+				m.recordTaskSuccess(msg.TaskID, op)
+			}
 			return m, nil
 		}
+		forgeOp := "Forge " + msg.Op + " for " + msg.ServiceName
 		if msg.Err != nil {
-			m.reportFailure("Forge "+msg.Op+" for "+msg.ServiceName, msg.Err)
+			m.reportTaskFailure(msg.TaskID, forgeOp, msg.Err)
 			return m, nil
 		}
+		m.recordTaskSuccess(msg.TaskID, forgeOp)
 		if msg.Op == "list_issues" {
 			if issues, ok := msg.Data.([]forge.IssueInfo); ok {
 				m.modal = modal.NewIssueList(msg.ServiceName, issues, m.width, m.height)
@@ -2176,7 +2212,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		if msg.Op == "pipeline_status" && msg.Provider == forge.ForgeProviderGitLab {
 			statuses, ok := msg.Data.([]forge.PipelineStatus)
 			if !ok {
-				m.reportFailure("Forge pipeline_status for "+msg.ServiceName, errors.New("invalid result"))
+				m.reportTaskFailure(msg.TaskID, forgeOp, errors.New("invalid result"))
 				return m, nil
 			}
 			var pipeline forge.PipelineStatus
@@ -2211,10 +2247,11 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.opRunning = false
-		if msg.Err != nil {
-			m.reportFailure("Open lazygit for "+msg.ServiceName, msg.Err)
+		if op := "Open lazygit for " + msg.ServiceName; msg.Err != nil {
+			m.reportTaskFailure(msg.TaskID, op, msg.Err)
 		} else {
-			m.outputPanel.AppendLine("Open lazygit for " + msg.ServiceName + " done.")
+			m.recordTaskSuccess(msg.TaskID, op)
+			m.outputPanel.AppendLine(op + " done.")
 		}
 
 		return m, tea.Batch(loadTasksCmd(m.mgr, m.operationGeneration), loadServicesCmd(m.mgr, msg.TaskID, m.taskWorkflowGeneration, m.operationGeneration))
@@ -2259,7 +2296,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, tea.Batch(loadTasksCmd(m.mgr, m.operationGeneration), m.maybeLoadServicesCmd())
 
 	case LoadFailedMsg:
-		m.reportFailure(msg.Op, msg.Err)
+		m.reportTaskFailure(msg.TaskID, msg.Op, msg.Err)
 		return m, nil
 
 	case ConvertHotfixDoneMsg:
@@ -2282,6 +2319,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.opRunning = false
+		start := m.failureStart()
 		m.outputPanel.AppendLine(msg.Op + " partially done.")
 		for _, line := range partialFailureLines(msg.Result) {
 			m.outputPanel.AppendLine(line)
@@ -2298,7 +2336,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 				}
 			}
 		}
-		m.reportServiceNext(partialServiceFailures(msg.Result, msg.Err), "")
+		m.reportPartialFailure(msg.Result, msg.Op, msg.Err, start)
 		if m.pendingInitParams != nil {
 			m.selectTaskOnLoad = m.pendingInitParams.TaskID
 		}
@@ -2311,6 +2349,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.opRunning = false
+		start := m.failureStart()
 		m.outputPanel.AppendLine(msg.Op + " partially done.")
 		for _, line := range partialFailureLines(msg.Result) {
 			m.outputPanel.AppendLine(line)
@@ -2327,7 +2366,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 				}
 			}
 		}
-		m.reportServiceNext(partialServiceFailures(msg.Result, msg.Err), "")
+		m.reportPartialFailure(msg.Result, msg.Op, msg.Err, start)
 		m.pendingInitParams = nil
 		m.pendingAddParams = nil
 		return m, tea.Batch(loadTasksCmd(m.mgr, m.operationGeneration), m.maybeLoadServicesCmd())

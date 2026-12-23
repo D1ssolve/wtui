@@ -78,7 +78,8 @@ func ParseExplanation(data []byte) (Explanation, error) {
 	return parseExplanation(data, false)
 }
 
-// ParseTaskExplanation is ParseExplanation that also accepts no steps for a recovered failure.
+// ParseTaskExplanation is ParseExplanation that also accepts an explicit empty "steps" array
+// for a recovered failure; a missing or null "steps" is still rejected.
 func ParseTaskExplanation(data []byte, recovered bool) (Explanation, error) {
 	return parseExplanation(data, recovered)
 }
@@ -93,6 +94,7 @@ func parseExplanation(data []byte, allowNoSteps bool) (Explanation, error) {
 		return Explanation{}, err
 	}
 	e.Cause = cause
+	explicitlyEmpty := e.Steps != nil && len(e.Steps) == 0
 	steps := e.Steps[:0]
 	for _, step := range e.Steps {
 		step, err := normalizeMetadataText(step)
@@ -104,7 +106,7 @@ func parseExplanation(data []byte, allowNoSteps bool) (Explanation, error) {
 		}
 	}
 	e.Steps = steps
-	if e.Cause == "" || (len(e.Steps) == 0 && !allowNoSteps) || len(e.Steps) > 8 {
+	if e.Cause == "" || (len(e.Steps) == 0 && !(allowNoSteps && explicitlyEmpty)) || len(e.Steps) > 8 {
 		return Explanation{}, fmt.Errorf("%w: expected a cause and one to eight steps", ErrInvalidResponse)
 	}
 	return e, nil

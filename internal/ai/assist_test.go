@@ -28,7 +28,7 @@ func TestParseTaskExplanation_EmptyStepsOnlyWhenRecovered(t *testing.T) {
 	if _, err := ParseExplanation(empty); !errors.Is(err, ErrInvalidResponse) {
 		t.Fatalf("ParseExplanation empty steps error = %v, want ErrInvalidResponse", err)
 	}
-	for _, bad := range []string{`{"cause":"","steps":[]}`, `{"cause":"x\u001b[2J","steps":[]}`, `{"cause":"x","steps":[],"extra":1}`} {
+	for _, bad := range []string{`{"cause":"x"}`, `{"cause":"x","steps":null}`, `{"cause":"x","steps":[""]}`, `{"cause":"","steps":[]}`, `{"cause":"x\u001b[2J","steps":[]}`, `{"cause":"x","steps":[],"extra":1}`} {
 		if _, err := ParseTaskExplanation([]byte(bad), true); !errors.Is(err, ErrInvalidResponse) {
 			t.Errorf("ParseTaskExplanation(%s) error = %v, want ErrInvalidResponse", bad, err)
 		}

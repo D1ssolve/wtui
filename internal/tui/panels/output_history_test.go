@@ -1,12 +1,11 @@
 package panels
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 )
 
-func TestOutputPanel_LenAndTextSinceAcrossTrimming(t *testing.T) {
+func TestOutputPanel_LenAndTextSince(t *testing.T) {
 	p := NewOutputPanel(80, 10)
 	p.AppendLine("first")
 	mark := p.Len()
@@ -25,18 +24,41 @@ func TestOutputPanel_LenAndTextSinceAcrossTrimming(t *testing.T) {
 	if got := p.TextSince(p.Len(), 40); got != "" {
 		t.Fatalf("TextSince(Len) = %q, want empty", got)
 	}
+}
 
-	for i := range maxOutputLines {
-		p.AppendLine(fmt.Sprintf("bulk %d", i))
+func TestOutputPanel_RetainsAllLines(t *testing.T) {
+	p := NewOutputPanel(80, 10)
+	for range 2001 {
+		p.AppendLine("line")
 	}
-	if p.Len() != maxOutputLines+3 {
-		t.Fatalf("Len = %d, want %d: trimming must not reduce it", p.Len(), maxOutputLines+3)
+	if p.Len() != 2001 || strings.Count(p.RecentText(2001), "\n")+1 != 2001 {
+		t.Fatalf("Len = %d; the panel must keep its whole history", p.Len())
 	}
-	got = p.TextSince(mark, maxOutputLines+3)
-	if strings.Contains(got, "second") || strings.Contains(got, "third") || !strings.Contains(got, "bulk 0\n") {
-		t.Fatal("TextSince must skip trimmed lines and keep the retained ones")
+}
+
+func TestOutputPanel_TextSinceCountsPhysicalLines(t *testing.T) {
+	p := NewOutputPanel(80, 10)
+	p.AppendLine("before")
+	mark := p.Len()
+	p.AppendLine(strings.Repeat("x\n", 45) + "end")
+	p.AppendLine("Push task A failed: new")
+	got := p.TextSince(mark, 40)
+	if n := strings.Count(got, "\n") + 1; n != 40 || !strings.HasSuffix(got, "Push task A failed: new") {
+		t.Fatalf("TextSince = %d physical lines ending %q, want the last 40", n, got[max(0, len(got)-30):])
 	}
-	if n := strings.Count(p.RecentText(maxOutputLines+3), "\n") + 1; n != maxOutputLines {
-		t.Fatalf("retained lines = %d, want %d", n, maxOutputLines)
+}
+
+func TestOutputPanel_TextSinceSkipsEntriesNoLongerRetained(t *testing.T) {
+	p := NewOutputPanel(80, 10)
+	p.AppendLine("first")
+	mark := p.Len()
+	p.AppendLine("second")
+	p.AppendLine("third")
+	p.lines = p.lines[2:]
+	if p.Len() != 3 {
+		t.Fatalf("Len = %d after trimming, want 3", p.Len())
+	}
+	if got := p.TextSince(mark, 40); strings.Contains(got, "second") || !strings.Contains(got, "third") {
+		t.Fatalf("TextSince = %q, want only the retained entry after the mark", got)
 	}
 }

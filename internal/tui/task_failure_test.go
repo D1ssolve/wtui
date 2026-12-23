@@ -28,7 +28,12 @@ func (f *stepsAssistant) Explain(_ context.Context, r ai.FailureRequest) (ai.Exp
 
 func taskFailureModel(t *testing.T, assistant ai.Assistant, ids ...string) Model {
 	t.Helper()
-	m := sendWindowSize(newTestModelWithOptions(t, &mockManager{}, Options{Assistant: assistant}), 160, 40)
+	return taskFailureModelWith(t, &mockManager{}, assistant, ids...)
+}
+
+func taskFailureModelWith(t *testing.T, mgr task.Manager, assistant ai.Assistant, ids ...string) Model {
+	t.Helper()
+	m := sendWindowSize(newTestModelWithOptions(t, mgr, Options{Assistant: assistant}), 160, 40)
 	tasks := make([]domain.Task, len(ids))
 	for i, id := range ids {
 		tasks[i] = domain.Task{ID: id}
@@ -173,7 +178,7 @@ func TestFailureRequest_ReleaseFocusIsNotTaskScoped(t *testing.T) {
 func TestCommandDone_TaskHelpersCarryTaskID(t *testing.T) {
 	mgr := &cmdManager{}
 	mgr.syncTaskErr = errors.New("sync failed")
-	done, _ := runStatusBatch(t, syncTaskCmd(mgr, "IN-1", task.SyncStrategyMerge, 7))
+	done := runStatusDone(t, syncTaskCmd(mgr, "IN-1", task.SyncStrategyMerge, 7))
 	if done.TaskID != "IN-1" {
 		t.Fatalf("sync TaskID = %q", done.TaskID)
 	}

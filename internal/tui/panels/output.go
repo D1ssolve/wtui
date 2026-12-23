@@ -19,13 +19,11 @@ var (
 	outColorNormal = colorNormal
 )
 
-// maxOutputLines bounds the history; the oldest lines are dropped first.
-const maxOutputLines = 2000
-
 type OutputPanel struct {
 	viewport viewport.Model
 	lines    []string
-	dropped  int
+	// appended counts every AppendLine call; marks stay valid even if lines are ever trimmed.
+	appended int
 	focused  bool
 	width    int
 	height   int
@@ -56,10 +54,7 @@ func (p *OutputPanel) AppendLine(line string) {
 		lipgloss.NewStyle().Foreground(color).Render(symbol+"  ") +
 		lipgloss.NewStyle().Foreground(outColorNormal).Render(line)
 	p.lines = append(p.lines, formatted)
-	if over := len(p.lines) - maxOutputLines; over > 0 {
-		p.lines = p.lines[over:]
-		p.dropped += over
-	}
+	p.appended++
 	p.rebuildContent()
 	p.viewport.GotoBottom()
 }
@@ -69,15 +64,21 @@ func (p *OutputPanel) RecentText(n int) string {
 	return plainText(p.lines[max(0, len(p.lines)-n):])
 }
 
-// Len counts every line appended so far; trimming does not reduce it, so it works as a mark.
+// Len counts the entries appended so far; it never decreases, so it works as a mark.
 func (p *OutputPanel) Len() int {
-	return p.dropped + len(p.lines)
+	return p.appended
 }
 
-// TextSince returns at most limit last lines appended after mark, without styling; trimmed lines are absent.
+// TextSince returns the entries appended after mark without styling, cut to their last limit
+// physical lines: one entry may hold several lines. Entries no longer retained are absent.
 func (p *OutputPanel) TextSince(mark, limit int) string {
-	lines := p.lines[min(len(p.lines), max(0, mark-p.dropped)):]
-	return plainText(lines[max(0, len(lines)-limit):])
+	retainedFrom := p.appended - len(p.lines)
+	lines := p.lines[min(len(p.lines), max(0, mark-retainedFrom)):]
+	text := plainText(lines[max(0, len(lines)-limit):])
+	if physical := strings.Split(text, "\n"); len(physical) > limit {
+		text = strings.Join(physical[len(physical)-limit:], "\n")
+	}
+	return text
 }
 
 func plainText(lines []string) string {

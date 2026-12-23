@@ -114,11 +114,12 @@ func TestClaude_ExplainSelectsInstructionsAndParserByScope(t *testing.T) {
 		request ai.FailureRequest
 		output  string
 		want    string
+		other   string
 		ok      bool
 	}{
-		{"recovered task", ai.FailureRequest{Error: privateInput, Scope: ai.FailureScopeTask, Recovered: true}, `{"cause":"ok","steps":[]}`, ai.TaskExplainInstructions, true},
-		{"failed task", ai.FailureRequest{Error: privateInput, Scope: ai.FailureScopeTask}, `{"cause":"ok","steps":[]}`, ai.TaskExplainInstructions, false},
-		{"release", ai.FailureRequest{Error: privateInput}, `{"cause":"ok","steps":["retry"]}`, ai.ExplainInstructions, true},
+		{"recovered task", ai.FailureRequest{Error: privateInput, Scope: ai.FailureScopeTask, Recovered: true}, `{"cause":"ok","steps":[]}`, ai.TaskExplainInstructions, ai.ExplainInstructions, true},
+		{"failed task", ai.FailureRequest{Error: privateInput, Scope: ai.FailureScopeTask}, `{"cause":"ok","steps":[]}`, ai.TaskExplainInstructions, ai.ExplainInstructions, false},
+		{"release", ai.FailureRequest{Error: privateInput}, `{"cause":"ok","steps":["retry"]}`, ai.ExplainInstructions, ai.TaskExplainInstructions, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			fakeClaude(t)
@@ -129,7 +130,7 @@ func TestClaude_ExplainSelectsInstructionsAndParserByScope(t *testing.T) {
 				t.Fatalf("err = %v, want ok = %t", err, tt.ok)
 			}
 			prompt, err := os.ReadFile(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "prompt"))
-			if err != nil || !strings.HasPrefix(string(prompt), tt.want+"\nResponse JSON Schema") {
+			if err != nil || !strings.HasPrefix(string(prompt), tt.want) || strings.HasPrefix(string(prompt), tt.other) || !strings.HasSuffix(string(prompt), ai.ExplanationSchema) {
 				t.Fatalf("prompt does not start with the expected instructions (err = %v)", err)
 			}
 		})
