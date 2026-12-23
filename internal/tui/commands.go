@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -34,7 +35,9 @@ type ReposLoadedMsg struct {
 type ServicesLoadedMsg struct {
 	TaskID     string
 	Generation uint64
-	Services   []domain.Service
+	// Load numbers the read when it was issued (0: not numbered); see serviceLoads.
+	Load     uint64
+	Services []domain.Service
 }
 
 type CloneSourceServicesLoadedMsg struct {
@@ -84,6 +87,7 @@ type LoadFailedMsg struct {
 	TaskID string
 	// Generation is the task-selection generation of a task read; a superseded read is stale.
 	Generation uint64
+	Load       uint64
 }
 
 func loadTasksCmd(mgr task.Manager, generation uint64) tea.Cmd {
@@ -98,7 +102,12 @@ func loadTasksCmd(mgr task.Manager, generation uint64) tea.Cmd {
 	}
 }
 
+// serviceLoads numbers service reads in the order they are issued, so a late answer of an earlier
+// read for the same selection is recognised as superseded.
+var serviceLoads atomic.Uint64
+
 func loadServicesCmd(mgr task.Manager, taskID string, generation, opGeneration uint64) tea.Cmd {
+	load := serviceLoads.Add(1)
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(logutil.WithTaskID(context.Background(), taskID), 30*time.Second)
 		defer cancel()
@@ -106,11 +115,11 @@ func loadServicesCmd(mgr task.Manager, taskID string, generation, opGeneration u
 		if err != nil {
 
 			if errors.Is(err, task.ErrTaskNotFound) {
-				return ServicesLoadedMsg{TaskID: taskID, Generation: generation, Services: nil}
+				return ServicesLoadedMsg{TaskID: taskID, Generation: generation, Load: load, Services: nil}
 			}
-			return LoadFailedMsg{Err: err, Op: loadServicesOp(taskID), TaskID: taskID, Generation: generation}
+			return LoadFailedMsg{Err: err, Op: loadServicesOp(taskID), TaskID: taskID, Generation: generation, Load: load}
 		}
-		return ServicesLoadedMsg{TaskID: taskID, Generation: generation, Services: services}
+		return ServicesLoadedMsg{TaskID: taskID, Generation: generation, Load: load, Services: services}
 	}
 }
 

@@ -87,6 +87,7 @@ type Model struct {
 	failureSeq                uint64
 	outputMark                int
 	opTags                    uint64
+	servicesLoadSeen          uint64
 	foreground                taskOp
 	attributed                taskOp
 	startingOp                *taskOp
@@ -1123,6 +1124,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		m.opRunning = true
 		m.operationGeneration++
 		m.outputPanel.AppendLine("Adding services to " + msg.TaskID + "...")
+		m.beginTaskOp(msg.TaskID, "Add services to "+msg.TaskID, msg.Services...)
 		m.pendingAddParams = &task.AddParams{
 			TaskID:     msg.TaskID,
 			Services:   msg.Services,
@@ -1415,7 +1417,11 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		m.opRunning = true
 		m.operationGeneration++
 		if msg.TaskID != "" {
-			m.beginTaskOp(msg.TaskID, "Merge task MRs", msg.ServiceName)
+			var covers []string
+			if msg.ServiceName != "" {
+				covers = []string{msg.ServiceName}
+			}
+			m.beginTaskOp(msg.TaskID, "Merge task MRs", covers...)
 		}
 		if msg.ServiceName != "" {
 			m.outputPanel.AppendLine("Merging ready MR for service " + msg.ServiceName + "...")
@@ -1657,7 +1663,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 
 	case ServicesLoadedMsg:
 		selected := m.tasksPanel.SelectedTask()
-		if msg.Generation != m.taskWorkflowGeneration || selected == nil || selected.ID != msg.TaskID {
+		if m.attributed.stale || selected == nil || selected.ID != msg.TaskID {
 			return m, nil
 		}
 		m.noteSuccess(nil)
@@ -2004,6 +2010,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 			m.outputPanel.AppendLine("Error: source task " + msg.SourceTaskID + " has no services to clone.")
 			return m, nil
 		}
+		m.noteSuccess(nil)
 		m.modal = modal.NewCloneInitDialogWithFlow(msg.SourceTaskID, m.defaultBranchPrefix(), m.flow, msg.Services, m.width, m.height)
 		return m, nil
 

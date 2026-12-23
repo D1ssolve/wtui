@@ -44,14 +44,30 @@ type taskOp struct {
 	taskID     string
 	name       string
 	service    string
-	declared   bool // identity declared where the operation started (beginTaskOp)
-	stale      bool // a superseded read: never recorded, never recovers
+	// covers lists the services the operation was started for (nil: the whole task); its
+	// failures are about them and only its full success covers them.
+	covers   []string
+	declared bool // identity declared where the operation started (beginTaskOp)
+	stale    bool // a superseded read: never recorded, never recovers
 }
 
 // beginTaskOp declares the identity of the foreground operation the current message starts,
 // for results that cannot carry it themselves.
-func (m *Model) beginTaskOp(taskID, name, service string) {
-	m.startingOp = &taskOp{taskID: taskID, name: name, service: service, declared: true}
+func (m *Model) beginTaskOp(taskID, name string, covers ...string) {
+	m.startingOp = &taskOp{taskID: taskID, name: name, covers: covers, declared: true}
+}
+
+// serviceLoadStale reports whether a service read is older than one already handled; reads
+// are numbered when issued, so a late answer of an earlier read is stale.
+func (m *Model) serviceLoadStale(load uint64) bool {
+	if load == 0 {
+		return false
+	}
+	if load < m.servicesLoadSeen {
+		return true
+	}
+	m.servicesLoadSeen = load
+	return false
 }
 
 func (m *Model) newOp(start int) taskOp {
@@ -65,7 +81,7 @@ func (m *Model) startForeground(start int) {
 	op := m.newOp(start)
 	op.generation = m.operationGeneration
 	if s := m.startingOp; s != nil {
-		op.taskID, op.name, op.service, op.declared = s.taskID, s.name, s.service, true
+		op.taskID, op.name, op.covers, op.declared = s.taskID, s.name, s.covers, true
 	}
 	m.foreground = op
 	m.outputPanel.Retag(start, op.tag)
@@ -152,11 +168,11 @@ func (m *Model) attribute(msg tea.Msg) taskOp {
 		return op
 	case ServicesLoadedMsg:
 		op := m.own(msg.TaskID, loadServicesOp(msg.TaskID), "")
-		op.stale = msg.Generation != m.taskWorkflowGeneration
+		op.stale = m.serviceLoadStale(msg.Load) || msg.Generation != m.taskWorkflowGeneration
 		return op
 	case LoadFailedMsg:
 		op := m.own(msg.TaskID, msg.Op, "")
-		op.stale = msg.TaskID != "" && msg.Generation != m.taskWorkflowGeneration
+		op.stale = m.serviceLoadStale(msg.Load) || msg.TaskID != "" && msg.Generation != m.taskWorkflowGeneration
 		return op
 	case CloneSourceServicesLoadedMsg:
 		return m.own(msg.SourceTaskID, "Load source task "+msg.SourceTaskID, "")
@@ -192,8 +208,8 @@ func (m *Model) noteFailure(err error, services []string) {
 	if op.taskID == "" || op.stale {
 		return
 	}
-	if services == nil && op.service != "" {
-		services = []string{op.service}
+	if services == nil {
+		services = op.scope()
 	}
 	if m.taskFailures == nil {
 		m.taskFailures = make(map[string]taskFailure)
@@ -225,8 +241,8 @@ func (m *Model) noteSuccess(covered []string) {
 	if op.taskID == "" || op.stale {
 		return
 	}
-	if covered == nil && op.service != "" {
-		covered = []string{op.service}
+	if covered == nil {
+		covered = op.scope()
 	}
 	f, ok := m.taskFailures[op.taskID]
 	if !ok || f.op != op.name {
@@ -237,6 +253,18 @@ func (m *Model) noteSuccess(covered []string) {
 	}
 	f.recovered = true
 	m.taskFailures[op.taskID] = f
+}
+
+// scope is the services an operation is about: those declared at its start, else the service its
+// result names; nil is the whole task.
+func (op taskOp) scope() []string {
+	if op.covers != nil {
+		return op.covers
+	}
+	if op.service != "" {
+		return []string{op.service}
+	}
+	return nil
 }
 
 // Used instead of global key hints while the confirmation dialog has the keyboard.
@@ -411,7 +439,7 @@ func (m *Model) reportTaskMerge(msg TaskMergeDoneMsg) {
 // mergeCoverage is what a fully successful merge covers: the whole task for a task merge declared
 // at its start, else only the services it merged or queued.
 func (m *Model) mergeCoverage(result task.TaskMergeResult) []string {
-	if op := m.attributed; op.declared && op.service == "" {
+	if op := m.attributed; op.declared && op.covers == nil {
 		return nil
 	}
 	return append(append(make([]string, 0, len(result.Merged)+len(result.Queued)), result.Merged...), result.Queued...)
