@@ -54,12 +54,16 @@ func (m *manager) ExecuteTaskCleanup(ctx context.Context, plan TaskCleanupPlan, 
 		return result, err
 	}
 	defer unlock()
-	if err := m.checkTaskCleanupDestinations(ctx, plan); err != nil {
-		return result, err
-	}
 	var retry *TaskCleanupPlan
 	if selection.Force {
 		retry = &plan
+	}
+	m, err = m.forTaskWithRetry(ctx, plan.preview.TaskID, retry)
+	if err != nil {
+		return result, err
+	}
+	if err := m.checkTaskCleanupDestinations(ctx, plan); err != nil {
+		return result, err
 	}
 	fresh, err := m.planTaskCleanup(ctx, TaskCleanupRequest{TaskID: plan.preview.TaskID, DeleteRemoteTaskBranches: taskCleanupDeletesRemoteBranches(plan.steps)}, retry)
 	if err != nil {

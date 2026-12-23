@@ -114,6 +114,8 @@ type Manager interface {
 
 	RemoveService(ctx context.Context, taskID string, serviceName string, removeBranch bool) error
 
+	TaskFlow(ctx context.Context, taskID string) (*gitflow.ResolvedGitFlow, error)
+
 	// ServiceFlowOverrides reads the task's per-service review redirects; none gives nil.
 	ServiceFlowOverrides(ctx context.Context, taskID string) (map[string]gitflow.TaskServiceOverride, error)
 	ServiceRemoteBranches(ctx context.Context, taskID, service string) ([]string, error)
@@ -205,6 +207,8 @@ type manager struct {
 	forgeClients map[forge.ForgeProvider]forge.ForgeClient
 	tracker      tracker.Tracker
 	logger       *slog.Logger
+
+	taskOverrides map[string]gitflow.TaskServiceOverride // Raw inputs on the operation-local copy only.
 }
 
 func New(

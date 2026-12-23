@@ -88,6 +88,10 @@ func (m *closeTaskE2EManager) StashService(_ context.Context, _, _ string, _, _ 
 
 func (m *closeTaskE2EManager) RemoveService(_ context.Context, _, _ string, _ bool) error { return nil }
 
+func (m *closeTaskE2EManager) TaskFlow(context.Context, string) (*gitflow.ResolvedGitFlow, error) {
+	return gitflow.Resolve(nil)
+}
+
 func (m *closeTaskE2EManager) ServiceFlowOverrides(context.Context, string) (map[string]gitflow.TaskServiceOverride, error) {
 	return nil, nil
 }

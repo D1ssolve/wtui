@@ -18,12 +18,12 @@
 
 ## 3. task: run every task-scoped operation on the task's layered flow
 
-- [ ] 3.1 Add `manager.forTask` and `TaskFlow` on `Manager`; verify a task without overrides returns the same manager
-- [ ] 3.2 Scope close, workflow, merge, cleanup, advance/observe, push/MR-create, sync and prune entry points after `lockTask`, wrapping errors as `read task <id> flow overrides`; verify with the grep completeness check and the ITPR-804-shaped fixture test
-- [ ] 3.3 Make sync merge `origin/<into>` for overridden services and print the `(task override)` line; verify in a fixture test
-- [ ] 3.4 Resolve the task flow in AI metadata through `metadataTaskSource.TaskFlow`; verify the target branch is `into` for the overridden service
-- [ ] 3.5 Add `TaskOverrides` (`omitempty`) to the close-plan fingerprint and scope `closeServiceRules`; verify set/clear changes the fingerprint, a confirmed plan is rejected after a change, and a golden digest for tasks without overrides is unchanged
-- [ ] 3.6 Verify corrupt metadata makes `PlanCloseTask` fail with `flow overrides` and zero mutating fake calls, then run `go build ./... && go vet ./... && go test ./...`
+- [x] 3.1 Add `manager.forTask` and `TaskFlow` on `Manager`; verify a task without overrides returns the same manager
+- [x] 3.2 Scope close, workflow, merge, cleanup, advance/observe, push/MR-create, sync and prune entry points after `lockTask`, wrapping errors as `read task <id> flow overrides`; verify with the grep completeness check and the ITPR-804-shaped fixture test
+- [x] 3.3 Make sync merge `origin/<into>` for overridden services and print the `(task override)` line; verify in a fixture test
+- [x] 3.4 Resolve the task flow in AI metadata through `metadataTaskSource.TaskFlow`; verify the target branch is `into` for the overridden service
+- [x] 3.5 Add `TaskOverrides` (`omitempty`) to the close-plan fingerprint and scope `closeServiceRules`; verify set/clear changes the fingerprint, a confirmed plan is rejected after a change, and a golden digest for tasks without overrides is unchanged
+- [x] 3.6 Verify corrupt metadata makes `PlanCloseTask` fail with `flow overrides` and zero mutating fake calls, then run `go build ./... && go vet ./... && go test ./...`
 
 ## 4. task: chained follow-up review (into -> then_into)
 

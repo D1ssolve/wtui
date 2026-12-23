@@ -18,6 +18,10 @@ type metadataTasks struct {
 	err      error
 }
 
+func (m metadataTasks) TaskFlow(context.Context, string) (*gitflow.ResolvedGitFlow, error) {
+	return gitflow.Resolve(nil)
+}
+
 func (m metadataTasks) ListServices(_ context.Context, taskID string) ([]domain.Service, error) {
 	return m.services[taskID], m.err
 }

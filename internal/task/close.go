@@ -17,10 +17,17 @@ import (
 	"github.com/D1ssolve/wtui/internal/gitflow"
 )
 
+var errClosePlanChanged = errors.New("close plan changed; review it again")
+
 func (m *manager) PlanCloseTask(ctx context.Context, taskID string) (ClosePlan, error) {
-	if err := validateTaskID(taskID); err != nil {
+	m, err := m.forTask(ctx, taskID)
+	if err != nil {
 		return ClosePlan{}, err
 	}
+	return m.planCloseTask(ctx, taskID)
+}
+
+func (m *manager) planCloseTask(ctx context.Context, taskID string) (ClosePlan, error) {
 
 	taskDir := m.taskDir(taskID)
 	if _, err := os.Stat(taskDir); os.IsNotExist(err) {
@@ -170,11 +177,13 @@ func (m *manager) PlanCloseTask(ctx context.Context, taskID string) (ClosePlan, 
 		plan.Services = append(plan.Services, servicePlan)
 	}
 
-	// Hash the resolved actions, not the presence of an override. Empty is reserved for unconfirmed callers.
+	// Even an explicit default target requires re-confirmation. Omit absent
+	// task overrides to preserve existing approvals byte for byte.
 	plan.Fingerprint = digest(struct {
 		Plan                        ClosePlan
 		PushSource, ContinueOnError bool
-	}{plan, m.cfg.Close == nil || m.cfg.Close.PushSourceBeforeReview, m.cfg.Close != nil && m.cfg.Close.ContinueOnError})
+		TaskOverrides               map[string]gitflow.TaskServiceOverride `json:",omitempty"`
+	}{plan, m.cfg.Close == nil || m.cfg.Close.PushSourceBeforeReview, m.cfg.Close != nil && m.cfg.Close.ContinueOnError, m.taskOverrides})
 	return plan, nil
 }
 
@@ -183,6 +192,9 @@ func (m *manager) CloseTask(ctx context.Context, params CloseTaskParams) (CloseT
 	var tf *taskFlow
 	if err == nil {
 		defer unlock()
+		m, err = m.forTask(ctx, params.TaskID)
+	}
+	if err == nil {
 		tf, err = m.gateTaskAction(ctx, params.TaskID, gitflow.EventActionClose)
 	}
 	if err != nil {
@@ -223,7 +235,7 @@ func (m *manager) closeTask(ctx context.Context, params CloseTaskParams) (CloseT
 		}
 	}
 
-	plan, err := m.PlanCloseTask(ctx, params.TaskID)
+	plan, err := m.planCloseTask(ctx, params.TaskID)
 	if err != nil {
 		step("validate", StepStatusFailed, err.Error())
 		return result, err
@@ -235,7 +247,7 @@ func (m *manager) closeTask(ctx context.Context, params CloseTaskParams) (CloseT
 	}
 
 	if params.Fingerprint != "" && params.Fingerprint != plan.Fingerprint {
-		return result, fmt.Errorf("close plan changed; review it again")
+		return result, errClosePlanChanged
 	}
 	services := plan.Services
 	if params.ServiceName != "" {

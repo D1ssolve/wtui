@@ -15,7 +15,8 @@ func (m *manager) SyncService(ctx context.Context, taskID, serviceName string, s
 	lineCh, closeLineCh := nilSafeLineCh(lineCh)
 	defer closeLineCh()
 
-	if err := validateTaskID(taskID); err != nil {
+	m, err := m.forTask(ctx, taskID)
+	if err != nil {
 		return err
 	}
 
@@ -71,7 +72,8 @@ func (m *manager) SyncService(ctx context.Context, taskID, serviceName string, s
 		return fmt.Errorf("sync %s/%s: fetch: %w", taskID, serviceName, err)
 	}
 
-	upstream := m.cfg.ServiceRemote().Tracking(m.integrationBranch())
+	branch := m.syncBranch(ctx, serviceName, lineCh)
+	upstream := m.cfg.ServiceRemote().Tracking(branch)
 
 	// Re-check behind count after fetch
 	_, behind, abErr := m.git.RevListAheadBehind(ctx, worktreePath, upstream)
@@ -84,7 +86,7 @@ func (m *manager) SyncService(ctx context.Context, taskID, serviceName string, s
 
 	switch strategy {
 	case SyncStrategyMerge:
-		if !sendLine(ctx, lineCh, fmt.Sprintf("[%s] merging %s...", serviceName, m.cfg.ServiceRemote().Label(m.integrationBranch()))) {
+		if !sendLine(ctx, lineCh, fmt.Sprintf("[%s] merging %s...", serviceName, m.cfg.ServiceRemote().Label(branch))) {
 			return ctx.Err()
 		}
 		if err := m.git.Merge(ctx, worktreePath, upstream); err != nil {
@@ -92,7 +94,7 @@ func (m *manager) SyncService(ctx context.Context, taskID, serviceName string, s
 			return fmt.Errorf("sync %s/%s: merge: %w", taskID, serviceName, err)
 		}
 	case SyncStrategyRebase:
-		if !sendLine(ctx, lineCh, fmt.Sprintf("[%s] rebasing onto %s...", serviceName, m.cfg.ServiceRemote().Label(m.integrationBranch()))) {
+		if !sendLine(ctx, lineCh, fmt.Sprintf("[%s] rebasing onto %s...", serviceName, m.cfg.ServiceRemote().Label(branch))) {
 			return ctx.Err()
 		}
 		if err := m.git.Rebase(ctx, worktreePath, upstream); err != nil {

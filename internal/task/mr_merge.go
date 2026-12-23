@@ -42,6 +42,10 @@ type TaskMergeResult struct {
 }
 
 func (m *manager) InspectTaskMerge(ctx context.Context, taskID string) (TaskMergeInspection, error) {
+	m, err := m.forTask(ctx, taskID)
+	if err != nil {
+		return TaskMergeInspection{}, err
+	}
 	inspection, _, err := m.inspectTaskMerge(ctx, taskID)
 	return inspection, err
 }
@@ -131,6 +135,10 @@ func (m *manager) mergeTaskMRs(ctx context.Context, taskID, serviceName string, 
 		return TaskMergeResult{TaskID: taskID}, err
 	}
 	defer unlock()
+	m, err = m.forTask(ctx, taskID)
+	if err != nil {
+		return TaskMergeResult{TaskID: taskID}, err
+	}
 	tf, err := m.gateTaskAction(ctx, taskID, gitflow.EventActionMergeReviews)
 	if err != nil {
 		return TaskMergeResult{TaskID: taskID}, err

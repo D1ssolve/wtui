@@ -75,6 +75,10 @@ func (m *manager) workflowPlans(services []domain.Service) ([]serviceWorkflowPla
 }
 
 func (m *manager) TaskWorkflow(ctx context.Context, taskID string) (domain.WorkflowSummary, error) {
+	m, err := m.forTask(ctx, taskID)
+	if err != nil {
+		return domain.WorkflowSummary{}, err
+	}
 	services, err := m.ListServices(ctx, taskID)
 	if err != nil {
 		return domain.WorkflowSummary{}, err
@@ -133,7 +137,7 @@ func (m *manager) allHotfixReview(services []domain.Service) bool {
 // hotfixReviewWorkflow keeps the per-target MR flow for review-request hotfixes:
 // missing/ready/waiting/blocked/merged rows per target and final C tagging.
 func (m *manager) hotfixReviewWorkflow(ctx context.Context, taskID string) (domain.WorkflowSummary, error) {
-	inspection, err := m.InspectTaskMerge(ctx, taskID)
+	inspection, _, err := m.inspectTaskMerge(ctx, taskID)
 	if err != nil {
 		return domain.WorkflowSummary{}, err
 	}

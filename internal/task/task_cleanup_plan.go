@@ -80,6 +80,7 @@ type taskCleanupProof struct {
 type TaskCleanupPlan struct {
 	preview               TaskCleanupPreview
 	proofs                []taskCleanupProof
+	overrides             map[string]gitflow.TaskServiceOverride
 	fingerprint           [32]byte
 	steps                 []releaseCleanupStep
 	closePostActionProofs []string
@@ -115,6 +116,10 @@ func (p *TaskCleanupPlan) finishFingerprint() {
 	} else {
 		h.Write([]byte{1})
 		h.Write(p.trainPin.sum[:])
+	}
+	if len(p.overrides) != 0 {
+		h.Write([]byte(digest(p.overrides)))
+		h.Write([]byte{0})
 	}
 	for _, b := range p.preview.Blockers {
 		h.Write([]byte(b))
@@ -193,6 +198,10 @@ func (p TaskCleanupPlan) fingerprintAuthentic() bool {
 // the exact task/service/branch identity. Remote branches are deleted only when the
 // request explicitly selects remote task branch deletion.
 func (m *manager) PlanTaskCleanup(ctx context.Context, request TaskCleanupRequest) (TaskCleanupPlan, error) {
+	m, err := m.forTask(ctx, request.TaskID)
+	if err != nil {
+		return TaskCleanupPlan{}, err
+	}
 	plan, err := m.planTaskCleanup(ctx, request, nil)
 	if err == nil && !plan.Blocked() {
 		root := m.taskDir(request.TaskID)
@@ -205,7 +214,7 @@ func (m *manager) PlanTaskCleanup(ctx context.Context, request TaskCleanupReques
 }
 
 func (m *manager) buildTaskCleanupPlan(ctx context.Context, request TaskCleanupRequest, retry *TaskCleanupPlan) (TaskCleanupPlan, error) {
-	plan := TaskCleanupPlan{preview: TaskCleanupPreview{TaskID: request.TaskID}}
+	plan := TaskCleanupPlan{preview: TaskCleanupPreview{TaskID: request.TaskID}, overrides: m.taskOverrides}
 	if err := validateTaskID(request.TaskID); err != nil {
 		return plan, err
 	}

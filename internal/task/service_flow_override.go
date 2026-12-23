@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/D1ssolve/wtui/internal/domain"
@@ -15,6 +17,86 @@ var (
 	ErrServiceFlowOverrideTaskBranch = errors.New("override target is a branch of this task")
 	ErrServiceFlowOverrideMRConflict = errors.New("conflicting MR")
 )
+
+// forTask runs after the task lock (when held). Never publish the copy back
+// to the shared manager: the next operation must read its own snapshot.
+func (m *manager) forTask(ctx context.Context, taskID string) (*manager, error) {
+	return m.forTaskWithRetry(ctx, taskID, nil)
+}
+
+func (m *manager) forTaskWithRetry(ctx context.Context, taskID string, retry *TaskCleanupPlan) (*manager, error) {
+	wrap := func(err error) error {
+		return fmt.Errorf("read task %s flow overrides: %w", taskID, err)
+	}
+	overrides, err := m.ServiceFlowOverrides(ctx, taskID)
+	if err != nil {
+		return nil, wrap(err)
+	}
+	if len(overrides) == 0 {
+		if retry == nil || len(retry.overrides) == 0 {
+			return m, nil
+		}
+		// Directory cleanup unlinks metadata after finishing all Git steps.
+		// A live file (including an explicit clear) always wins over approval.
+		dir := m.taskDir(taskID)
+		for _, file := range []string{taskMetadataFileName, pendingCleanupFile} {
+			if _, err := os.Lstat(filepath.Join(dir, file)); !errors.Is(err, os.ErrNotExist) {
+				return nil, ErrTaskCleanupBlocked
+			}
+		}
+	}
+	if m.flow == nil {
+		return nil, wrap(errors.New("git flow is not configured"))
+	}
+	services, err := m.ListServices(ctx, taskID)
+	if err != nil {
+		return nil, wrap(err)
+	}
+	if len(overrides) == 0 {
+		if len(services) != 0 {
+			return nil, ErrTaskCleanupBlocked
+		}
+		overrides = retry.overrides
+	}
+	types := make(map[string]gitflow.BranchType, len(services))
+	// Mirror buildTaskCleanupPlan's reconstruction. Live branches take
+	// precedence; cleanup independently proves missing paths and refs.
+	if retry != nil {
+		for _, proof := range retry.proofs {
+			types[proof.Service] = gitflow.DetectBranchType(proof.Branch, m.flow)
+		}
+	}
+	for _, svc := range services {
+		types[svc.Name] = gitflow.DetectBranchType(svc.Branch, m.flow)
+	}
+	if retry == nil {
+		// A partial cleanup can leave metadata for removed worktrees. Never
+		// ignore a live directory just because Git failed to inspect it.
+		for name := range overrides {
+			if _, found := types[name]; !found && filepath.IsLocal(name) && filepath.Base(name) == name {
+				if _, err := os.Lstat(filepath.Join(m.taskDir(taskID), name)); errors.Is(err, os.ErrNotExist) {
+					delete(overrides, name)
+				}
+			}
+		}
+	}
+	flow, err := m.flow.WithTaskOverrides(overrides, types)
+	if err != nil {
+		return nil, wrap(err)
+	}
+	c := *m
+	c.flow = flow
+	c.taskOverrides = overrides
+	return &c, nil
+}
+
+func (m *manager) TaskFlow(ctx context.Context, taskID string) (*gitflow.ResolvedGitFlow, error) {
+	m, err := m.forTask(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	return m.flow, nil
+}
 
 func (m *manager) ServiceFlowOverrides(_ context.Context, taskID string) (map[string]gitflow.TaskServiceOverride, error) {
 	if err := validateTaskID(taskID); err != nil {

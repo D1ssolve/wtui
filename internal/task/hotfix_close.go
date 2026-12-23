@@ -295,7 +295,7 @@ func (m *manager) executeHotfixClose(ctx context.Context, p CloseTaskParams, pla
 		}
 	}
 	// Recheck after confirmation/checkpoint and before any remote mutation.
-	fresh, err := m.PlanCloseTask(ctx, p.TaskID)
+	fresh, err := m.planCloseTask(ctx, p.TaskID)
 	if err != nil {
 		return result, err
 	}
