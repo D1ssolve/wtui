@@ -136,6 +136,17 @@ flowchart LR
 3. A bug found during qualification is fixed on `main` with a `fix/<TASK>` task. After its MR/PR is merged, `C` cherry-picks the accepted merge into the release branch of every open release (`git cherry-pick -x`, pushed with a lease). Releases that already contain the fix are skipped; releases whose tag commit is already accepted are reported as not picked.
 4. `F` tags the current tip of the release branch. A retry keeps that commit and refuses if the branch was rewritten.
 
+## One Service, Another Target
+
+When one service of a task has to go somewhere else, for example a feature that must land in `hotfix/3.4.6-agreement-event-key` and then in `release/3.5.0`, open Services, select the service and press `w`. Fill in `into` and, if needed, `then_into`, then press `Enter`. `Ctrl+R` returns the service to the configured rules.
+
+1. `C` opens the MR into `into`. After it's merged, `C` opens a follow-up MR into `then_into`, and `M` merges it as a merge commit.
+2. `S` syncs the service from `into`.
+3. Releases skip this service. wtui never deletes `into` or `then_into`.
+4. You can't set an override while the service is in an active release, and it isn't supported for multi-target rules or task types with a `machine`.
+
+Details: [Per-task service overrides](configuration.md#per-task-service-overrides).
+
 ## Your Own Release Lifecycle
 
 Releases run on a state machine. Besides `extends` presets you can describe it in `workflow.release.machine`: QA sign-off with a reject-and-fix loop, staging deploy hooks, waiting for green CI, environment chains such as `main → pre-production → production`. In the Releases panel the footer shows the keys of the current state; `F` advances or re-checks, `M` merges the reviews the release waits for. See [Release state machine](configuration.md#release-state-machine).

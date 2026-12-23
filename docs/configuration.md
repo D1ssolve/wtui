@@ -316,6 +316,33 @@ workflow:
 
 The close preview, `M`, waits and cleanup all use the service's own targets: a review into several targets waits until every one of them contains the work, by ancestry or through a merged MR into that target. A close plan you approved is bound to the rules it was made under; if an override changes before you confirm, wtui asks you to review the new plan. `ff_only` refuses diverged history instead of creating a merge commit. `wtui flow` prints the overrides with the compiled workflow.
 
+### Per-task service overrides
+
+Sometimes one task needs a different target for one service, for example a feature that has to land in a hotfix first. In Services, select the service and press `w`. The dialog has two fields: `into` (required) and `then_into` (optional). `Tab` accepts a suggested branch, `↑/↓` picks one, `Ctrl+N` switches fields, `Enter` saves, `Ctrl+R` resets the service to the configured rules and `Esc` cancels.
+
+The choice is stored in the task's `.wtui-task.json`:
+
+```json
+{
+  "services": {
+    "api": {
+      "into": "hotfix/3.4.6-agreement-event-key",
+      "then_into": "release/3.5.0"
+    }
+  }
+}
+```
+
+How it behaves:
+
+- `C` opens the MR into `into`. With `then_into` set, `C` run again after the first MR is merged opens a follow-up MR from `into` into `then_into`, and `M` merges it as a merge commit. The service counts as delivered when `then_into` contains the work.
+- `S` syncs the service from `into` instead of the integration branch.
+- wtui never deletes the `into` or `then_into` branches. Cleanup removes only the task branch.
+- Releases skip a service delivered by a task override.
+- `then_into` must differ from `into`. Overrides aren't supported for rules that review into several targets or for task types with a `machine`.
+- You can't set an override while the service is in an active release.
+- The tracker delivery event (`tracker.transitions.mr_merged`) fires once per delivery. If the tracker update fails, press `M` again to retry it. Set `mr_merged` to the target status (for example `Done`) so an issue that was already moved is recognised.
+
 ### MR policy
 
 An optional `mr` block sets options on every MR/PR wtui creates for a task type, or for a release's production reviews:

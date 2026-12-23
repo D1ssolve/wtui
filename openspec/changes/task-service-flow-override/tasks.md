@@ -70,9 +70,9 @@
 
 ## 9. docs: per-task service overrides, follow-up review, `w`
 
-- [ ] 9.1 Add a "Per-task service overrides" subsection to `docs/configuration.md` with the `services` JSON example; verify the example unmarshals and passes `WithTaskOverrides` in a discarded scratch test
-- [ ] 9.2 Add the same content to the RU and EN workflow guides, and `w` to the README if it lists keys; verify RU/EN parity by read-through
-- [ ] 9.3 Verify every documented statement maps to todos 1-8, a `then_into == into` example fails `WithTaskOverrides`, and `go test ./...` passes
+- [x] 9.1 Add a "Per-task service overrides" subsection to `docs/configuration.md` with the `services` JSON example; verify the example unmarshals and passes `WithTaskOverrides` in a discarded scratch test
+- [x] 9.2 Add the same content to the RU and EN workflow guides, and `w` to the README if it lists keys; verify RU/EN parity by read-through
+- [x] 9.3 Verify every documented statement maps to todos 1-8, a `then_into == into` example fails `WithTaskOverrides`, and `go test ./...` passes
 
 ## 10. Archive OpenSpec change task-service-flow-override
 
