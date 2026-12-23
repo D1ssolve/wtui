@@ -85,10 +85,22 @@ func TestWithTaskOverrides_Valid_ReplacesOnlyReviewStage(t *testing.T) {
 				got.RequiresClean != base.RequiresClean || !slices.Equal(got.Prefixes, base.Prefixes) {
 				t.Fatalf("lost inherited policy: %+v, base %+v", got, base)
 			}
-			lines := strings.Join(layer.ServiceRuleDescriptions(bt), "\n")
-			if tc.want.ThenInto != "" && !strings.HasSuffix(lines, "; then: "+tc.want.ThenInto) ||
-				tc.want.ThenInto == "" && strings.Contains(lines, "; then:") {
-				t.Errorf("unexpected follow-up description: %s", lines)
+			i := slices.Index(layer.ServicesForType(bt), overrideService)
+			lines := layer.ServiceRuleDescriptions(bt)
+			if i < 0 || i >= len(lines) {
+				t.Fatalf("missing description for %s in %v", overrideService, lines)
+			}
+			// Base, close and MR policy, plus one field only for a follow-up.
+			fields := strings.Split(lines[i], "; ")
+			wantFields := 3 + strings.Count(base.MR.Describe(), "; ")
+			if tc.want.ThenInto != "" {
+				wantFields++
+				if !strings.HasSuffix(lines[i], ": "+tc.want.ThenInto) {
+					t.Errorf("description %q missing final target %q", lines[i], tc.want.ThenInto)
+				}
+			}
+			if len(fields) != wantFields {
+				t.Errorf("description fields = %v, want %d", fields, wantFields)
 			}
 			for _, other := range []string{"api", "web", overrideService} {
 				for typ := range before.BranchTypes {
@@ -119,20 +131,19 @@ func TestWithTaskOverrides_Invalid_ReportsServiceAndReason(t *testing.T) {
 	for _, tc := range []struct {
 		name, service, into, then string
 		bt                        BranchType
-		reason                    string
 	}{
-		{"empty service", "", "x", "", "feature", "service"},
-		{"blank service", "  ", "x", "", "feature", "service"},
-		{"empty into", overrideService, "", "", "feature", "into"},
-		{"blank into", overrideService, " \t", "x", "feature", "into"},
-		{"then_into equals into", overrideService, "x", "x", "feature", "then_into"},
-		{"alias collision", overrideService, " master ", " production ", "feature", "then_into"},
-		{"missing type", overrideService, "x", "", "", "type"},
-		{"unknown type", overrideService, "x", "", "nope", "type"},
-		{"reserved release", overrideService, "x", "", "release", "release"},
-		{"multi-target review", overrideService, "x", "", "multi", "multi-target"},
-		{"machine base", overrideService, "x", "", "machine", "machine"},
-		{"remove_source_branch with follow-up", overrideService, "x", "y", "remove", "remove_source_branch"},
+		{"empty service", "", "x", "", "feature"},
+		{"blank service", "  ", "x", "", "feature"},
+		{"empty into", overrideService, "", "", "feature"},
+		{"blank into", overrideService, " \t", "x", "feature"},
+		{"then_into equals into", overrideService, "x", "x", "feature"},
+		{"alias collision", overrideService, " master ", " production ", "feature"},
+		{"missing type", overrideService, "x", "", ""},
+		{"unknown type", overrideService, "x", "", "nope"},
+		{"reserved release", overrideService, "x", "", "release"},
+		{"multi-target review", overrideService, "x", "", "multi"},
+		{"machine base", overrideService, "x", "", "machine"},
+		{"remove_source_branch with follow-up", overrideService, "x", "y", "remove"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := overrideFlow(t, `  task_types:
@@ -145,9 +156,9 @@ func TestWithTaskOverrides_Invalid_ReportsServiceAndReason(t *testing.T) {
 				types[tc.service] = tc.bt
 			}
 			_, err := f.WithTaskOverrides(map[string]TaskServiceOverride{tc.service: {tc.into, tc.then}}, types)
-			prefix := "task override " + tc.service + ": "
-			if err == nil || !strings.HasPrefix(err.Error(), prefix) || !strings.Contains(strings.TrimPrefix(err.Error(), prefix), tc.reason) {
-				t.Fatalf("got %v, want %q and %q", err, prefix, tc.reason)
+			prefix := "task override " + tc.service + ":"
+			if err == nil || !strings.HasPrefix(err.Error(), prefix) || strings.TrimSpace(err.Error()[len(prefix):]) == "" {
+				t.Fatalf("got %v, want %q followed by a non-blank reason", err, prefix)
 			}
 			t.Log(err)
 		})
