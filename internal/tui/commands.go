@@ -722,18 +722,20 @@ func loadTaskWorkflowCmd(mgr task.Manager, taskID string, generation uint64) tea
 	}
 }
 
-func loadReleaseVersionsCmd(mgr task.Manager, taskIDs []string, generation uint64) tea.Cmd {
+// loadReleaseVersionsCmd answers the create-release dialog for the selection it asked about, also
+// when the load fails: the dialog covers the output panel, so it has to show the failure itself.
+func loadReleaseVersionsCmd(mgr task.Manager, taskIDs []string) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 
 		versions, err := mgr.ProposeReleaseVersions(ctx, taskIDs)
 		if err != nil {
-			return CommandDoneMsg{Generation: generation, Err: err, Op: "Load release versions"}
+			return panels.ReleaseVersionsLoadedMsg{TaskIDs: taskIDs, Err: err}
 		}
 		skipped, err := task.ReleaseOverrideSkips(ctx, mgr, taskIDs)
 		if err != nil {
-			return CommandDoneMsg{Generation: generation, Err: err, Op: "Load release versions"}
+			return panels.ReleaseVersionsLoadedMsg{TaskIDs: taskIDs, Err: err}
 		}
 
 		return panels.ReleaseVersionsLoadedMsg{TaskIDs: taskIDs, Versions: versions, Skipped: skipped}
@@ -869,7 +871,9 @@ func execProcessDoneMsg(op string, err error, generation uint64) tea.Msg {
 }
 
 type ExplanationMsg struct {
-	Subject     string
+	Subject string
+	// TaskID is the task whose recorded failure the request describes; empty for any other request.
+	TaskID      string
 	Request     ai.FailureRequest
 	Explanation ai.Explanation
 	Err         error
@@ -910,10 +914,10 @@ func trackerIssueCmd(mgr task.Manager, key string) tea.Cmd {
 	}
 }
 
-func explainFailureCmd(assistant ai.Assistant, subject string, request ai.FailureRequest) tea.Cmd {
+func explainFailureCmd(assistant ai.Assistant, subject, taskID string, request ai.FailureRequest) tea.Cmd {
 	return func() tea.Msg {
 		explanation, err := assistant.Explain(context.Background(), request)
-		return ExplanationMsg{Subject: subject, Request: request, Explanation: explanation, Err: err}
+		return ExplanationMsg{Subject: subject, TaskID: taskID, Request: request, Explanation: explanation, Err: err}
 	}
 }
 

@@ -491,9 +491,13 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 				return m, nil
 			}
 			subject, request := m.failureRequest()
+			taskID := ""
+			if t := m.tasksPanel.SelectedTask(); t != nil && request.Scope == ai.FailureScopeTask {
+				taskID = t.ID
+			}
 			m.explaining = true
 			m.outputPanel.AppendLine("Asking AI why " + subject + " failed...")
-			return m, tea.Batch(explainFailureCmd(m.assistant, subject, request), m.spinner.Tick)
+			return m, tea.Batch(explainFailureCmd(m.assistant, subject, taskID, request), m.spinner.Tick)
 
 		case msg.String() == "J" && m.cfg != nil && m.cfg.Tracker != nil:
 			return m, m.loadTrackerQuery(0)
@@ -650,15 +654,15 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 			m.reportFailure("AI explanation", msg.Err)
 			return m, nil
 		}
+		// The request is a copy taken when E was pressed; a success may have recovered the failure since.
+		msg.Request.Recovered = msg.Request.Recovered || m.failureRecovered(msg.TaskID, msg.Request.Operation)
 		if m.modal != nil {
 			// Never replace an open dialog, such as a close or merge confirmation.
 			if msg.Request.Recovered {
 				m.outputPanel.AppendLine(modal.RecoveredLine(msg.Request.Operation))
-			}
-			m.outputPanel.AppendLine("AI: " + msg.Explanation.Cause)
-			if msg.Request.Recovered {
 				return m, nil
 			}
+			m.outputPanel.AppendLine("AI: " + msg.Explanation.Cause)
 			for i, step := range msg.Explanation.Steps {
 				m.outputPanel.AppendLine(fmt.Sprintf("AI step %d: %s", i+1, step))
 			}
@@ -790,6 +794,9 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 
 	case panels.ReleaseVersionsLoadedMsg:
+		if msg.Err != nil {
+			m.reportFailure("Load release versions", msg.Err)
+		}
 		if m.modal == nil {
 			return m, nil
 		}
@@ -1461,7 +1468,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		if len(msg.TaskIDs) == 0 {
 			return m, nil
 		}
-		return m, loadReleaseVersionsCmd(m.mgr, msg.TaskIDs, m.operationGeneration)
+		return m, loadReleaseVersionsCmd(m.mgr, msg.TaskIDs)
 
 	case modal.SubmitCleanupMsg:
 		selector, selectorActive := m.modal.(*modal.CleanupCandidatesModal)

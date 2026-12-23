@@ -259,6 +259,13 @@ func (m *Model) noteSuccess(covered []string) {
 	m.taskFailures[op.taskID] = f
 }
 
+// failureRecovered reports whether the task's recorded failure of op, named as failureRequest
+// sends it, is marked recovered now.
+func (m Model) failureRecovered(taskID, op string) bool {
+	f, ok := m.taskFailures[taskID]
+	return ok && f.recovered && logutil.RedactURLUserinfo(f.op) == op
+}
+
 // scope is the services an operation is about: those declared at its start, else the service its
 // result names; nil is the whole task.
 func (op taskOp) scope() []string {

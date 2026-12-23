@@ -50,6 +50,11 @@ const (
 	inputTagDescription
 )
 
+const (
+	releaseVersionsLoading = "Loading proposed versions..."
+	releaseVersionsFailed  = "Load failed — Esc, Enter retries"
+)
+
 type CreateReleaseDialog struct {
 	MetadataEditor
 	phase createReleasePhase
@@ -71,7 +76,10 @@ type CreateReleaseDialog struct {
 	editingDescription bool
 	editingRow         int
 
+	// loadingVersions holds the submit until the load of the current selection is applied;
+	// loadFailed marks that this load failed, so only loading it again can end the wait.
 	loadingVersions bool
+	loadFailed      bool
 	pendingVersions map[string]string
 	// skipped services ship through task overrides: no version, read-only row.
 	skipped []task.ReleaseOverrideSkip
@@ -169,6 +177,14 @@ func (d *CreateReleaseDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
 		if !slices.Equal(m.TaskIDs, d.selectedTaskIDs()) {
 			return d, nil
 		}
+		if m.Err != nil {
+			// A repeated load that fails after another one was applied leaves the selection loaded.
+			if d.loadingVersions {
+				d.loadFailed, d.err = true, ""
+			}
+			return d, nil
+		}
+		d.loadFailed = false
 		d.skipped = m.Skipped
 		d.rebuildServiceInputs()
 		d.applyVersions(m.Versions)
@@ -251,9 +267,11 @@ func (d *CreateReleaseDialog) updateTaskSelect(keyMsg tea.KeyPressMsg) (Modal, t
 		d.rebuildServiceInputs()
 		d.inputCursor = 0
 		d.titleFocused = true
-		d.loadingVersions = true
 		d.err = ""
-		d.applyVersions(d.pendingVersions)
+		// Proposals cached by an earlier load fill the rows, but the submit waits for the load of
+		// this selection: only it knows the versions and override routes of every selected task.
+		d.showProposedVersions()
+		d.loadingVersions, d.loadFailed = true, false
 		return d, func() tea.Msg {
 			return RequestReleaseVersionsMsg{TaskIDs: append([]string(nil), taskIDs...)}
 		}
@@ -419,8 +437,10 @@ func (d *CreateReleaseDialog) View() string {
 		return strings.TrimSuffix(b.String(), "\n")
 	}
 
-	if d.loadingVersions {
-		line(dimStyle, "Loading proposed versions...")
+	if d.loadFailed {
+		line(errorStyle, releaseVersionsFailed)
+	} else if d.loadingVersions {
+		line(dimStyle, releaseVersionsLoading)
 	} else if !d.generating {
 		line(dimStyle, "Edit versions; Enter submits")
 	} else {
@@ -506,6 +526,12 @@ func (d *CreateReleaseDialog) applyVersions(versions map[string]string) {
 		return
 	}
 
+	d.showProposedVersions()
+	d.loadingVersions = false
+	d.err = ""
+}
+
+func (d *CreateReleaseDialog) showProposedVersions() {
 	for i := range d.inputRows {
 		v, ok := d.pendingVersions[d.inputRows[i].serviceName]
 		if !ok {
@@ -517,8 +543,6 @@ func (d *CreateReleaseDialog) applyVersions(versions map[string]string) {
 			d.inputRows[i].err = ""
 		}
 	}
-	d.loadingVersions = false
-	d.err = ""
 }
 
 func (d *CreateReleaseDialog) selectedTaskIDs() []string {
@@ -733,7 +757,9 @@ func (d *CreateReleaseDialog) clearFocusedInput() {
 
 func (d *CreateReleaseDialog) submitIfValid() tea.Cmd {
 	if d.loadingVersions {
-		d.err = "Versions still loading"
+		if !d.loadFailed {
+			d.err = "Versions still loading"
+		}
 		return nil
 	}
 

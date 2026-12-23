@@ -134,4 +134,6 @@ type ReleaseVersionsLoadedMsg struct {
 	TaskIDs  []string
 	Versions map[string]string // serviceName → proposed version
 	Skipped  []task.ReleaseOverrideSkip
+	// Err is why the load failed; the selection then stays unloaded until it is loaded again.
+	Err error
 }

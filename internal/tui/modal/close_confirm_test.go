@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/D1ssolve/wtui/internal/ai"
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/gitflow"
 	"github.com/D1ssolve/wtui/internal/task"
@@ -72,6 +73,39 @@ func TestCloseConfirm_FollowUp_ShowsThenLineUnderItsServiceOnly(t *testing.T) {
 		if framed := stripAnsi(OverlayView(m.View(), size[0], size[1])); !strings.Contains(framed, "then: hotfix/x -> release/3.5.0") {
 			t.Fatalf("%dx%d: the framed preview must keep the follow-up on one line:\n%s", size[0], size[1], framed)
 		}
+	}
+}
+
+// F4 B1: the draft is for what the close produces. Only a close that tags asks for tag metadata;
+// a review-only close asks for the review, whose target the generator reads from the task flow.
+func TestCloseTaskConfirmModal_MetadataRequest_PurposeFollowsWhatTheCloseProduces(t *testing.T) {
+	review := task.ServiceClosePlan{ServiceName: "svc-a", SourceBranch: "feature/T-1", TargetBranches: []string{"develop"}, CloseStrategy: gitflow.CloseStrategyReviewRequest, ForgePlan: &task.ReviewRequestPlan{TargetBranch: "develop"}}
+	overridden := review
+	overridden.ServiceName, overridden.TargetBranches, overridden.ForgePlan = "svc-b", []string{"hotfix/x"}, &task.ReviewRequestPlan{TargetBranch: "hotfix/x"}
+	followedUp := overridden
+	followedUp.FollowUp = &task.FollowUpPlan{Source: "hotfix/x", Target: "release/3.5.0"}
+	tagged := task.ServiceClosePlan{ServiceName: "svc-a", CloseStrategy: gitflow.CloseStrategyDirectMerge, TagPlan: &task.TagPlan{Version: "1.0.1", TagName: "v1.0.1"}}
+	locked := tagged
+	locked.TagPlan = &task.TagPlan{Version: "1.0.1", TagName: "v1.0.1", Locked: true}
+	for _, tc := range []struct {
+		name     string
+		services []task.ServiceClosePlan
+		want     ai.Purpose
+	}{
+		{"review-only", []task.ServiceClosePlan{review}, ai.PurposeMR},
+		{"review-only with a task override", []task.ServiceClosePlan{review, overridden}, ai.PurposeMR},
+		{"review-only with the follow-up shown", []task.ServiceClosePlan{review, followedUp}, ai.PurposeMR},
+		{"tagging", []task.ServiceClosePlan{tagged}, ai.PurposeTag},
+		{"tagging with a saved tag", []task.ServiceClosePlan{locked}, ai.PurposeTag},
+		{"review and tag in one close", []task.ServiceClosePlan{review, tagged}, ai.PurposeTag},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := NewCloseTaskConfirmModal(domain.Task{ID: "T-1", Phase: "feature"}, task.ClosePlan{TaskID: "T-1", Services: tc.services}, 120, 40)
+			request, ready := m.MetadataRequest()
+			if !ready || request.Purpose != tc.want || !slices.Equal(request.TaskIDs, []string{"T-1"}) {
+				t.Fatalf("request = %+v ready = %t, want purpose %q for task T-1", request, ready, tc.want)
+			}
+		})
 	}
 }
 

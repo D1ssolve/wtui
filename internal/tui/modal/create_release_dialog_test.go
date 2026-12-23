@@ -1,6 +1,7 @@
 package modal
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -723,11 +724,13 @@ func TestCreateReleaseDialog_VersionsLoadForAnotherSelectionIsDropped(t *testing
 		early, late   []load
 		taskIDs       []string
 		versions      map[string]string
-		skipped       []task.ReleaseOverrideSkip
+		// submitted differs from the proposals where a row already held a value: a reload keeps it.
+		submitted map[string]string
+		skipped   []task.ReleaseOverrideSkip
 	}{
 		{name: "older load of the wider selection arrives last", first: []string{" ", "j", " "}, second: []string{" "}, late: []load{narrow, wide}, taskIDs: []string{"ITPR-804"}, versions: map[string]string{"api": "1.0.0"}},
 		{name: "older load of the narrower selection arrives last", first: []string{" "}, second: []string{"j", " "}, late: []load{wide, narrow}, taskIDs: []string{"ITPR-804", "ITPR-900"}, versions: map[string]string{"api": "1.1.0", "web": "2.0.0"}, skipped: []task.ReleaseOverrideSkip{billing}},
-		{name: "submit before the load of the narrowed selection arrives", first: []string{" ", "j", " "}, early: []load{wide}, second: []string{" "}, taskIDs: []string{"ITPR-804"}, versions: map[string]string{"api": "1.1.0"}},
+		{name: "submit before the load of the narrowed selection arrives", first: []string{" ", "j", " "}, early: []load{wide}, second: []string{" "}, late: []load{narrow}, taskIDs: []string{"ITPR-804"}, versions: map[string]string{"api": "1.0.0"}, submitted: map[string]string{"api": "1.1.0"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := NewCreateReleaseDialog(tasks, 200, 40)
@@ -747,6 +750,9 @@ func TestCreateReleaseDialog_VersionsLoadForAnotherSelectionIsDropped(t *testing
 			d.Update(sendSpecialKey(tea.KeyEsc))
 			press(tc.second)
 			d.Update(sendSpecialKey(tea.KeyEnter))
+			if _, early := d.Update(sendSpecialKey(tea.KeyEnter)); early != nil {
+				t.Fatalf("submitted %#v before the load of the current selection arrived", execCmd(early))
+			}
 			deliver(tc.late)
 
 			proposed := make(map[string]string, len(d.inputRows))
@@ -756,10 +762,83 @@ func TestCreateReleaseDialog_VersionsLoadForAnotherSelectionIsDropped(t *testing
 			if !maps.Equal(proposed, tc.versions) {
 				t.Fatalf("proposed versions = %v, want %v from the load of the current selection", proposed, tc.versions)
 			}
+			submitted := tc.versions
+			if tc.submitted != nil {
+				submitted = tc.submitted
+			}
 			_, cmd := d.Update(sendSpecialKey(tea.KeyEnter))
 			sub, ok := execCmd(cmd).(SubmitCreateReleaseMsg)
-			if !ok || !slices.Equal(sub.TaskIDs, tc.taskIDs) || !maps.Equal(sub.Versions, tc.versions) || !slices.Equal(sub.Skipped, tc.skipped) {
-				t.Fatalf("submit = %#v err=%q, want tasks %v versions %v skipped %v", sub, d.err, tc.taskIDs, tc.versions, tc.skipped)
+			if !ok || !slices.Equal(sub.TaskIDs, tc.taskIDs) || !maps.Equal(sub.Versions, submitted) || !slices.Equal(sub.Skipped, tc.skipped) {
+				t.Fatalf("submit = %#v err=%q, want tasks %v versions %v skipped %v", sub, d.err, tc.taskIDs, submitted, tc.skipped)
+			}
+		})
+	}
+}
+
+// F1 B6: a task added to a loaded selection can bring no new service name, so every version row is
+// already filled. Only the load of the widened selection knows the route the new task's override takes.
+func TestCreateReleaseDialog_SubmitWaitsForTheLoadOfTheWidenedSelection(t *testing.T) {
+	route := task.ReleaseOverrideSkip{TaskID: "B", Service: "api", Into: "hotfix/x", ThenInto: "release/3.5.0"}
+	services := []domain.Service{{Name: "api"}, {Name: "web"}}
+	tasks := []domain.Task{{ID: "A", Phase: "feature", Services: services}, {ID: "B", Phase: "feature", Services: services}}
+	type load = panels.ReleaseVersionsLoadedMsg
+	versions := map[string]string{"api": "1.1.0", "web": "2.0.0"}
+	previous := load{TaskIDs: []string{"A"}, Versions: versions}
+	widened := load{TaskIDs: []string{"A", "B"}, Versions: versions, Skipped: []task.ReleaseOverrideSkip{route}}
+	failure := errors.New("list services for task B: unavailable")
+	failed := load{TaskIDs: widened.TaskIDs, Err: failure}
+	for _, tc := range []struct {
+		name     string
+		arrivals []load
+		retried  bool
+		// waiting is the line that says why the submit waits; empty once the selection is loaded.
+		waiting string
+	}{
+		{name: "nothing has arrived", waiting: releaseVersionsLoading},
+		{name: "the previous selection's load arrives again", arrivals: []load{previous}, waiting: releaseVersionsLoading},
+		{name: "the previous selection's load fails late", arrivals: []load{{TaskIDs: previous.TaskIDs, Err: failure}}, waiting: releaseVersionsLoading},
+		{name: "the widened selection's load arrives", arrivals: []load{widened}},
+		{name: "the widened selection's load fails", arrivals: []load{failed}, waiting: releaseVersionsFailed},
+		{name: "the failed load is retried", arrivals: []load{failed}, retried: true},
+		{name: "a repeated load fails after the selection is loaded", arrivals: []load{widened, failed}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := NewCreateReleaseDialog(tasks, 200, 40)
+			d.Update(sendKey(" "))
+			d.Update(sendSpecialKey(tea.KeyEnter))
+			d.Update(previous)
+			d.Update(sendSpecialKey(tea.KeyEsc))
+			d.Update(sendKey("j"))
+			d.Update(sendKey(" "))
+			d.Update(sendSpecialKey(tea.KeyEnter))
+			for _, arrived := range tc.arrivals {
+				d.Update(arrived)
+			}
+			if tc.retried {
+				d.Update(sendSpecialKey(tea.KeyEsc))
+				_, request := d.Update(sendSpecialKey(tea.KeyEnter))
+				if req, ok := execCmd(request).(RequestReleaseVersionsMsg); !ok || !slices.Equal(req.TaskIDs, widened.TaskIDs) {
+					t.Fatalf("retry requested %#v, want the versions of %v", req, widened.TaskIDs)
+				}
+				d.Update(widened)
+			}
+			view := stripAnsi(d.View())
+			for _, line := range []string{releaseVersionsLoading, releaseVersionsFailed} {
+				if shown := strings.Contains(view, line); shown != (line == tc.waiting) {
+					t.Fatalf("line %q shown = %t, want only %q:\n%s", line, shown, tc.waiting, view)
+				}
+			}
+
+			_, cmd := d.Update(sendSpecialKey(tea.KeyEnter))
+			if tc.waiting != "" {
+				if cmd != nil {
+					t.Fatalf("submitted %#v before the load of the widened selection arrived", execCmd(cmd))
+				}
+				return
+			}
+			sub, ok := execCmd(cmd).(SubmitCreateReleaseMsg)
+			if !ok || !slices.Equal(sub.TaskIDs, widened.TaskIDs) || !slices.Equal(sub.Skipped, widened.Skipped) {
+				t.Fatalf("submit = %#v err=%q, want tasks %v with the override route %v", sub, d.err, widened.TaskIDs, widened.Skipped)
 			}
 		})
 	}

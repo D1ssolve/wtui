@@ -172,7 +172,7 @@ func TestE2E_EExplainsSelectedFailedRelease(t *testing.T) {
 	if cmd == nil || !m.explaining {
 		t.Fatal("E must ask the assistant")
 	}
-	msg := explainFailureCmd(assistant, "release rel-1", func() ai.FailureRequest { _, r := m.failureRequest(); return r }())()
+	msg := explainFailureCmd(assistant, "release rel-1", "", func() ai.FailureRequest { _, r := m.failureRequest(); return r }())()
 	updated, _ = m.Update(msg)
 	m = updated.(Model)
 	if assistant.got.Error != "tag push failed" || !strings.Contains(assistant.got.Operation, "rel-1") {
