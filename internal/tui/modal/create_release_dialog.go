@@ -50,6 +50,11 @@ const (
 	inputTagDescription
 )
 
+const (
+	releaseVersionsLoading = "Loading proposed versions..."
+	releaseVersionsFailed  = "Load failed — Esc, Enter retries"
+)
+
 type CreateReleaseDialog struct {
 	MetadataEditor
 	phase createReleasePhase
@@ -71,7 +76,10 @@ type CreateReleaseDialog struct {
 	editingDescription bool
 	editingRow         int
 
+	// loadedTaskIDs tracks the tasks whose versions and override routes are still available.
+	loadedTaskIDs   []string
 	loadingVersions bool
+	loadFailed      bool
 	pendingVersions map[string]string
 	// skipped services ship through task overrides: no version, read-only row.
 	skipped []task.ReleaseOverrideSkip
@@ -169,6 +177,15 @@ func (d *CreateReleaseDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
 		if !slices.Equal(m.TaskIDs, d.selectedTaskIDs()) {
 			return d, nil
 		}
+		if m.Err != nil {
+			// A repeated load that fails after another one was applied leaves the selection loaded.
+			if d.loadingVersions {
+				d.loadFailed, d.err = true, ""
+			}
+			return d, nil
+		}
+		d.loadFailed = false
+		d.loadedTaskIDs = slices.Clone(m.TaskIDs)
 		d.skipped = m.Skipped
 		d.rebuildServiceInputs()
 		d.applyVersions(m.Versions)
@@ -244,16 +261,20 @@ func (d *CreateReleaseDialog) updateTaskSelect(keyMsg tea.KeyPressMsg) (Modal, t
 			return d, nil
 		}
 		d.phase = phaseVersionInput
-		// The load for this selection is still to come; until then keep only its own skips.
+		// Narrowing can reuse the retained rows. Drop coverage with the skips
+		// so adding a task back waits for its routes even if services overlap.
+		d.loadedTaskIDs = slices.DeleteFunc(d.loadedTaskIDs, func(id string) bool {
+			return !slices.Contains(taskIDs, id)
+		})
 		d.skipped = slices.DeleteFunc(slices.Clone(d.skipped), func(skip task.ReleaseOverrideSkip) bool {
 			return !slices.Contains(taskIDs, skip.TaskID)
 		})
 		d.rebuildServiceInputs()
 		d.inputCursor = 0
 		d.titleFocused = true
-		d.loadingVersions = true
 		d.err = ""
-		d.applyVersions(d.pendingVersions)
+		d.showProposedVersions()
+		d.loadingVersions, d.loadFailed = !slices.Equal(d.loadedTaskIDs, taskIDs), false
 		return d, func() tea.Msg {
 			return RequestReleaseVersionsMsg{TaskIDs: append([]string(nil), taskIDs...)}
 		}
@@ -419,8 +440,10 @@ func (d *CreateReleaseDialog) View() string {
 		return strings.TrimSuffix(b.String(), "\n")
 	}
 
-	if d.loadingVersions {
-		line(dimStyle, "Loading proposed versions...")
+	if d.loadFailed {
+		line(errorStyle, releaseVersionsFailed)
+	} else if d.loadingVersions {
+		line(dimStyle, releaseVersionsLoading)
 	} else if !d.generating {
 		line(dimStyle, "Edit versions; Enter submits")
 	} else {
@@ -506,6 +529,12 @@ func (d *CreateReleaseDialog) applyVersions(versions map[string]string) {
 		return
 	}
 
+	d.showProposedVersions()
+	d.loadingVersions = false
+	d.err = ""
+}
+
+func (d *CreateReleaseDialog) showProposedVersions() {
 	for i := range d.inputRows {
 		v, ok := d.pendingVersions[d.inputRows[i].serviceName]
 		if !ok {
@@ -517,8 +546,6 @@ func (d *CreateReleaseDialog) applyVersions(versions map[string]string) {
 			d.inputRows[i].err = ""
 		}
 	}
-	d.loadingVersions = false
-	d.err = ""
 }
 
 func (d *CreateReleaseDialog) selectedTaskIDs() []string {
@@ -733,7 +760,9 @@ func (d *CreateReleaseDialog) clearFocusedInput() {
 
 func (d *CreateReleaseDialog) submitIfValid() tea.Cmd {
 	if d.loadingVersions {
-		d.err = "Versions still loading"
+		if !d.loadFailed {
+			d.err = "Versions still loading"
+		}
 		return nil
 	}
 

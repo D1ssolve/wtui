@@ -31,6 +31,7 @@ type Model struct {
 	MetadataGenerator  task.MetadataGenerator
 	assistant          ai.Assistant
 	explaining         bool
+	pendingFailure     *taskFailure
 	metadataRequest    *metadataRequest
 	metadataGeneration uint64
 	cfg                *config.Config
@@ -85,7 +86,7 @@ type Model struct {
 	// taskFailures holds each task's latest failure for E. The operation registry (see update and
 	// attribute) names the operation of the message being handled and of the running foreground
 	// operation; outputMark is the end of the last failure or finished operation.
-	taskFailures              map[string]taskFailure
+	taskFailures              map[string]*taskFailure
 	failureSeq                uint64
 	outputMark                int
 	opTags                    uint64
@@ -491,9 +492,13 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 				return m, nil
 			}
 			subject, request := m.failureRequest()
+			explain := ExplanationMsg{Subject: subject, Request: request}
+			if t := m.tasksPanel.SelectedTask(); t != nil && request.Scope == ai.FailureScopeTask {
+				explain.TaskID, m.pendingFailure = t.ID, m.taskFailures[t.ID]
+			}
 			m.explaining = true
 			m.outputPanel.AppendLine("Asking AI why " + subject + " failed...")
-			return m, tea.Batch(explainFailureCmd(m.assistant, subject, request), m.spinner.Tick)
+			return m, tea.Batch(explainFailureCmd(m.assistant, explain), m.spinner.Tick)
 
 		case msg.String() == "J" && m.cfg != nil && m.cfg.Tracker != nil:
 			return m, m.loadTrackerQuery(0)
@@ -646,25 +651,26 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 
 	case ExplanationMsg:
 		m.explaining = false
+		pending := m.pendingFailure
+		m.pendingFailure = nil
 		if msg.Err != nil {
 			m.reportFailure("AI explanation", msg.Err)
 			return m, nil
 		}
+		view := m.explanationView(msg, pending)
 		if m.modal != nil {
 			// Never replace an open dialog, such as a close or merge confirmation.
-			if msg.Request.Recovered {
-				m.outputPanel.AppendLine(modal.RecoveredLine(msg.Request.Operation))
-			}
-			m.outputPanel.AppendLine("AI: " + msg.Explanation.Cause)
-			if msg.Request.Recovered {
+			if notice := view.Notice(); notice != "" {
+				m.outputPanel.AppendLine(notice)
 				return m, nil
 			}
+			m.outputPanel.AppendLine("AI: " + msg.Explanation.Cause)
 			for i, step := range msg.Explanation.Steps {
 				m.outputPanel.AppendLine(fmt.Sprintf("AI step %d: %s", i+1, step))
 			}
 			return m, nil
 		}
-		m.modal = modal.NewExplanationModal(msg.Subject, msg.Request, msg.Explanation)
+		m.modal = view
 		m.modal.SetTerminalSize(m.width, m.height)
 		return m, nil
 
@@ -790,6 +796,9 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 
 	case panels.ReleaseVersionsLoadedMsg:
+		if msg.Err != nil {
+			m.reportFailure("Load release versions", msg.Err)
+		}
 		if m.modal == nil {
 			return m, nil
 		}
@@ -1461,7 +1470,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		if len(msg.TaskIDs) == 0 {
 			return m, nil
 		}
-		return m, loadReleaseVersionsCmd(m.mgr, msg.TaskIDs, m.operationGeneration)
+		return m, loadReleaseVersionsCmd(m.mgr, msg.TaskIDs)
 
 	case modal.SubmitCleanupMsg:
 		selector, selectorActive := m.modal.(*modal.CleanupCandidatesModal)

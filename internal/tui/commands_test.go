@@ -1203,7 +1203,7 @@ func TestLoadReleaseVersionsCmdUsesManagerProposals(t *testing.T) {
 	mgr := &cmdManager{}
 	mgr.proposedVersions = map[string]string{"api": "1.2.4", "worker": "2.0.1"}
 
-	msg := loadReleaseVersionsCmd(mgr, []string{"T-1", "T-2"}, 7)()
+	msg := loadReleaseVersionsCmd(mgr, []string{"T-1", "T-2"})()
 	loaded, ok := msg.(panels.ReleaseVersionsLoadedMsg)
 	if !ok {
 		t.Fatalf("msg = %T, want panels.ReleaseVersionsLoadedMsg", msg)
@@ -1222,21 +1222,18 @@ func TestLoadReleaseVersionsCmdUsesManagerProposals(t *testing.T) {
 	}
 }
 
-func TestLoadReleaseVersionsCmdReturnsCommandDoneOnManagerError(t *testing.T) {
+func TestLoadReleaseVersionsCmdAnswersItsSelectionOnManagerError(t *testing.T) {
 	expectedErr := errors.New("versions failed")
 	mgr := &cmdManager{}
 	mgr.proposedVersionErr = expectedErr
 
-	msg := loadReleaseVersionsCmd(mgr, []string{"T-1"}, 7)()
-	done, ok := msg.(CommandDoneMsg)
+	msg := loadReleaseVersionsCmd(mgr, []string{"T-1"})()
+	loaded, ok := msg.(panels.ReleaseVersionsLoadedMsg)
 	if !ok {
-		t.Fatalf("msg = %T, want CommandDoneMsg", msg)
+		t.Fatalf("msg = %T, want panels.ReleaseVersionsLoadedMsg", msg)
 	}
-	if !errors.Is(done.Err, expectedErr) {
-		t.Fatalf("Err = %v, want %v", done.Err, expectedErr)
-	}
-	if done.Op != "Load release versions" {
-		t.Fatalf("Op = %q, want release versions op", done.Op)
+	if !errors.Is(loaded.Err, expectedErr) || !slices.Equal(loaded.TaskIDs, []string{"T-1"}) {
+		t.Fatalf("loaded = %+v, want %v for the selection the load was requested for", loaded, expectedErr)
 	}
 }
 
