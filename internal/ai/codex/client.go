@@ -62,11 +62,11 @@ func (c *Client) Explain(ctx context.Context, request ai.FailureRequest) (ai.Exp
 	if err != nil {
 		return ai.Explanation{}, fmt.Errorf("%w: cannot encode Codex failure request", ai.ErrInvalidResponse)
 	}
-	data, err := c.complete(ctx, ai.ExplainInstructions, payload, ai.ExplanationSchema)
+	data, err := c.complete(ctx, ai.ExplainInstructionsFor(request), payload, ai.ExplanationSchema)
 	if err != nil {
 		return ai.Explanation{}, err
 	}
-	explanation, err := ai.ParseExplanation(data)
+	explanation, err := ai.ParseExplanationFor(request, data)
 	if err != nil {
 		return ai.Explanation{}, fmt.Errorf("%w: Codex returned a malformed explanation; ask again", ai.ErrInvalidResponse)
 	}

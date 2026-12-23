@@ -19,9 +19,13 @@ var (
 	outColorNormal = colorNormal
 )
 
+// maxOutputLines bounds the history; the oldest lines are dropped first.
+const maxOutputLines = 2000
+
 type OutputPanel struct {
 	viewport viewport.Model
 	lines    []string
+	dropped  int
 	focused  bool
 	width    int
 	height   int
@@ -52,13 +56,31 @@ func (p *OutputPanel) AppendLine(line string) {
 		lipgloss.NewStyle().Foreground(color).Render(symbol+"  ") +
 		lipgloss.NewStyle().Foreground(outColorNormal).Render(line)
 	p.lines = append(p.lines, formatted)
+	if over := len(p.lines) - maxOutputLines; over > 0 {
+		p.lines = p.lines[over:]
+		p.dropped += over
+	}
 	p.rebuildContent()
 	p.viewport.GotoBottom()
 }
 
 // RecentText returns up to n last output lines without styling.
 func (p *OutputPanel) RecentText(n int) string {
-	lines := p.lines[max(0, len(p.lines)-n):]
+	return plainText(p.lines[max(0, len(p.lines)-n):])
+}
+
+// Len counts every line appended so far; trimming does not reduce it, so it works as a mark.
+func (p *OutputPanel) Len() int {
+	return p.dropped + len(p.lines)
+}
+
+// TextSince returns at most limit last lines appended after mark, without styling; trimmed lines are absent.
+func (p *OutputPanel) TextSince(mark, limit int) string {
+	lines := p.lines[min(len(p.lines), max(0, mark-p.dropped)):]
+	return plainText(lines[max(0, len(lines)-limit):])
+}
+
+func plainText(lines []string) string {
 	plain := make([]string, len(lines))
 	for i, line := range lines {
 		plain[i] = ansi.Strip(line)

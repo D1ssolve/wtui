@@ -36,11 +36,11 @@ func (c *Client) Generate(ctx context.Context, request ai.Request) (ai.Draft, er
 }
 
 func (c *Client) Explain(ctx context.Context, request ai.FailureRequest) (ai.Explanation, error) {
-	data, err := complete(ctx, c, ai.ExplainInstructions, ai.ExplanationSchema, request)
+	data, err := complete(ctx, c, ai.ExplainInstructionsFor(request), ai.ExplanationSchema, request)
 	if err != nil {
 		return ai.Explanation{}, err
 	}
-	explanation, err := ai.ParseExplanation(data)
+	explanation, err := ai.ParseExplanationFor(request, data)
 	if err != nil {
 		return ai.Explanation{}, invalidResponse()
 	}

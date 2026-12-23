@@ -8,9 +8,24 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/gitflow"
+	"github.com/D1ssolve/wtui/internal/logutil"
 	"github.com/D1ssolve/wtui/internal/task"
 )
+
+const (
+	maxTaskFailures        = 32
+	taskFailureOutputLines = 40
+	loadTaskWorkflowOp     = "Load task workflow"
+)
+
+// taskFailure is the latest failure of one task, as E explains it.
+type taskFailure struct {
+	op, err, output string
+	seq             uint64
+	recovered       bool
+}
 
 // Used instead of global key hints while the confirmation dialog has the keyboard.
 const forceCleanupNext = "Decide in the Confirm Force Cleanup dialog whether to remove the remaining local files."
@@ -44,12 +59,64 @@ func (m *Model) reportFailure(op string, err error, attrs ...slog.Attr) {
 		action = m.diagnosisAction()
 	}
 	m.outputPanel.AppendLine("Next: " + m.inContext(action))
+	m.lastFailureMark = m.outputPanel.Len()
 }
 
 func (m *Model) reportFailureNext(op string, err error, action string) {
 	m.logger.Error("operation failed", "op", op, "err", err.Error())
 	m.outputPanel.AppendLine(op + " failed: " + failureCause(err))
 	m.outputPanel.AppendLine("Next: " + action)
+	m.lastFailureMark = m.outputPanel.Len()
+}
+
+// reportTaskFailure reports like reportFailure and records the failure as the task's latest one.
+func (m *Model) reportTaskFailure(taskID, op string, err error, attrs ...slog.Attr) {
+	start := m.lastFailureMark
+	m.reportFailure(op, err, attrs...)
+	m.recordTaskFailure(taskID, op, err, start)
+}
+
+// recordTaskFailure snapshots the output since the previous failure now, so later output or
+// another task's failure cannot change what E explains for this task.
+func (m *Model) recordTaskFailure(taskID, op string, err error, start int) {
+	if taskID == "" {
+		return
+	}
+	if m.taskFailures == nil {
+		m.taskFailures = make(map[string]taskFailure)
+	}
+	if _, ok := m.taskFailures[taskID]; !ok && len(m.taskFailures) >= maxTaskFailures {
+		oldest := ""
+		for id, f := range m.taskFailures {
+			if oldest == "" || f.seq < m.taskFailures[oldest].seq {
+				oldest = id
+			}
+		}
+		delete(m.taskFailures, oldest)
+	}
+	m.failureSeq++
+	m.taskFailures[taskID] = taskFailure{
+		op:     op,
+		err:    logutil.RedactURLUserinfo(err.Error()),
+		output: logutil.RedactURLUserinfo(m.outputPanel.TextSince(start, taskFailureOutputLines)),
+		seq:    m.failureSeq,
+	}
+}
+
+// recordTaskSuccess marks the task's latest failure recovered when the same operation has now succeeded.
+func (m *Model) recordTaskSuccess(taskID, op string) {
+	if f, ok := m.taskFailures[taskID]; ok && f.op == op {
+		f.recovered = true
+		m.taskFailures[taskID] = f
+	}
+}
+
+func workflowGuidance(w *domain.WorkflowSummary) string {
+	lines := []string{w.NextAction}
+	for _, s := range w.Services {
+		lines = append(lines, strings.TrimSpace(s.ServiceName+": "+s.Status+" "+s.Detail))
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
 func (m *Model) reportNext(err error) {
@@ -59,6 +126,7 @@ func (m *Model) reportNext(err error) {
 		action = m.diagnosisAction()
 	}
 	m.outputPanel.AppendLine("Next: " + m.inContext(action))
+	m.lastFailureMark = m.outputPanel.Len()
 }
 
 func (m Model) inContext(action string) string {
@@ -108,6 +176,7 @@ func (m *Model) reportServiceNext(failures []serviceFailure, fallback string) {
 		}
 		m.outputPanel.AppendLine("Next: " + m.inContext(action) + " (for " + scope + ")")
 	}
+	m.lastFailureMark = m.outputPanel.Len()
 }
 
 func partialServiceFailures(result task.PartialFailureResult, fallback error) []serviceFailure {
@@ -135,7 +204,7 @@ func (m *Model) reportTaskMerge(msg TaskMergeDoneMsg) {
 	}
 	switch {
 	case msg.Err != nil:
-		m.reportFailure("Merge task MRs", msg.Err)
+		m.reportTaskFailure(msg.Result.TaskID, "Merge task MRs", msg.Err)
 	case len(msg.Result.Errs) > 0:
 		failures := make([]serviceFailure, 0, len(msg.Result.Errs))
 		for _, name := range slices.Sorted(maps.Keys(msg.Result.Errs)) {
@@ -146,6 +215,7 @@ func (m *Model) reportTaskMerge(msg TaskMergeDoneMsg) {
 		m.outputPanel.AppendLine("Merge task MRs finished with errors.")
 		m.reportServiceNext(failures, "")
 	default:
+		m.recordTaskSuccess(msg.Result.TaskID, "Merge task MRs")
 		m.outputPanel.AppendLine("Merge task MRs done.")
 	}
 }

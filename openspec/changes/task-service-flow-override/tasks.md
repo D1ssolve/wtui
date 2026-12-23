@@ -54,13 +54,13 @@
 
 ## 7. tui/ai: `E` explains the latest failure with the current task state
 
-- [ ] 7.1 Add `Len` and `TextSince` to the output panel; verify across trimming
-- [ ] 7.2 Add the per-task failure map (bounded to 32), `lastFailureMark` and `reportTaskFailure` with a redacted snapshot at report time; verify eviction and snapshot stability
-- [ ] 7.3 Add `TaskID` to `CommandDoneMsg`, set it in every task command helper, and route task failures through `reportTaskFailure`; verify the interleaved A/B test
-- [ ] 7.4 Build the task `failureRequest` from the stored failure plus current workflow state, guidance and service rows; verify the Rex-then-workflow scenario and redaction
-- [ ] 7.5 Mark recovery on a later success of the same op and add `Recovered`/`Scope` to `ai.FailureRequest`; verify the recovery test
-- [ ] 7.6 Add `TaskExplainInstructions` and `ParseTaskExplanation`, selected by both clients when the scope is `task`, keeping `ExplainInstructions` byte-identical; verify the parser and client tests
-- [ ] 7.7 Render the recovered line without steps in the explanation modal and the output fallback; verify with `go test ./internal/tui/... ./internal/ai/ -run 'FailureRequest|Output|Explain|CommandDone'`
+- [x] 7.1 Add `Len` and `TextSince` to the output panel; verify across trimming
+- [x] 7.2 Add the per-task failure map (bounded to 32), `lastFailureMark` and `reportTaskFailure` with a redacted snapshot at report time; verify eviction and snapshot stability
+- [x] 7.3 Add `TaskID` to `CommandDoneMsg`, set it in every task command helper, and route task failures through `reportTaskFailure`; verify the interleaved A/B test
+- [x] 7.4 Build the task `failureRequest` from the stored failure plus current workflow state, guidance and service rows; verify the Rex-then-workflow scenario and redaction
+- [x] 7.5 Mark recovery on a later success of the same op and add `Recovered`/`Scope` to `ai.FailureRequest`; verify the recovery test
+- [x] 7.6 Add `TaskExplainInstructions` and `ParseTaskExplanation`, selected by both clients when the scope is `task`, keeping `ExplainInstructions` byte-identical; verify the parser and client tests
+- [x] 7.7 Render the recovered line without steps in the explanation modal and the output fallback; verify with `go test ./internal/tui/... ./internal/ai/ -run 'FailureRequest|Output|Explain|CommandDone'`
 
 ## 8. tui: Rex Remote Control off is a hint, not a failure
 

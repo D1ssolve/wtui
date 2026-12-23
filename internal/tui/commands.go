@@ -52,6 +52,8 @@ type CommandDoneMsg struct {
 	Generation uint64
 	Err        error
 	Op         string
+	// TaskID names the task the command ran for; empty for commands without one.
+	TaskID string
 }
 
 type PartialInitDoneMsg struct {
@@ -144,7 +146,7 @@ func initTaskCmd(mgr task.Manager, params task.InitParams, generation uint64) te
 			if err != nil && len(partial.SucceededServices) > 0 && len(partial.FailedServices) > 0 {
 				return PartialInitDoneMsg{Generation: generation, Result: partial, Err: err, Op: "Init task " + params.TaskID}
 			}
-			return CommandDoneMsg{Generation: generation, Err: err, Op: "Init task " + params.TaskID}
+			return CommandDoneMsg{Generation: generation, Err: err, Op: "Init task " + params.TaskID, TaskID: params.TaskID}
 		},
 		readNextLine(statusCh),
 	)
@@ -162,7 +164,7 @@ func addServiceCmd(mgr task.Manager, params task.AddParams, generation uint64) t
 			if err != nil && len(partial.SucceededServices) > 0 && len(partial.FailedServices) > 0 {
 				return PartialAddDoneMsg{Generation: generation, Result: partial, Err: err, Op: "Add services to " + params.TaskID}
 			}
-			return CommandDoneMsg{Generation: generation, Err: err, Op: "Add services to " + params.TaskID}
+			return CommandDoneMsg{Generation: generation, Err: err, Op: "Add services to " + params.TaskID, TaskID: params.TaskID}
 		},
 		readNextLine(statusCh),
 	)
@@ -191,14 +193,14 @@ func syncTaskCmd(mgr task.Manager, taskID string, strategy task.SyncStrategy, ge
 			defer cancel()
 			err := mgr.SyncTask(ctx, taskID, strategy, statusCh)
 			close(statusCh)
-			return CommandDoneMsg{Generation: generation, Err: err, Op: "Sync task " + taskID}
+			return CommandDoneMsg{Generation: generation, Err: err, Op: "Sync task " + taskID, TaskID: taskID}
 		},
 		readNextLine(statusCh),
 	)
 }
 
 func riderTaskCmd(taskID, dir string, generation uint64) tea.Cmd {
-	return execProcessCmd("rider", []string{taskID + ".sln"}, dir, "Open Rider for "+taskID, generation)
+	return execProcessCmd("rider", []string{taskID + ".sln"}, dir, taskID, "Open Rider for "+taskID, generation)
 }
 
 func editorTaskCmd(editor, taskID, dir string, generation uint64) tea.Cmd {
@@ -207,7 +209,7 @@ func editorTaskCmd(editor, taskID, dir string, generation uint64) tea.Cmd {
 	case "code", "code-insiders", "codium", "cursor":
 		target = taskID + ".code-workspace"
 	}
-	return execProcessCmd(editor, []string{target}, dir, "Open "+editor+" for "+taskID, generation)
+	return execProcessCmd(editor, []string{target}, dir, taskID, "Open "+editor+" for "+taskID, generation)
 }
 
 func openReleaseFolderCmd(executable, releaseID, dir string, generation uint64) tea.Cmd {
@@ -232,7 +234,7 @@ func openReleaseFolderCmd(executable, releaseID, dir string, generation uint64) 
 		if err != nil {
 			return execProcessDoneMsg(op, fmt.Errorf("%s: %w", op, err), generation)
 		}
-		return execProcessCmd(executable, []string{path}, path, op, generation)()
+		return execProcessCmd(executable, []string{path}, path, "", op, generation)()
 	}
 }
 
@@ -263,7 +265,7 @@ func pushTaskCmd(mgr task.Manager, taskID string, generation uint64) tea.Cmd {
 			defer cancel()
 			err := mgr.PushTask(ctx, taskID, statusCh)
 			close(statusCh)
-			return CommandDoneMsg{Generation: generation, Err: err, Op: "Push task " + taskID}
+			return CommandDoneMsg{Generation: generation, Err: err, Op: "Push task " + taskID, TaskID: taskID}
 		},
 		readNextLine(statusCh),
 	)
@@ -277,7 +279,7 @@ func pushServiceCmd(mgr task.Manager, taskID, serviceName string, generation uin
 			defer cancel()
 			err := mgr.PushService(ctx, taskID, serviceName, statusCh)
 			close(statusCh)
-			return CommandDoneMsg{Generation: generation, Err: err, Op: "Push service " + serviceName}
+			return CommandDoneMsg{Generation: generation, Err: err, Op: "Push service " + serviceName, TaskID: taskID}
 		},
 		readNextLine(statusCh),
 	)
@@ -291,7 +293,7 @@ func syncServiceCmd(mgr task.Manager, taskID, serviceName string, strategy task.
 			defer cancel()
 			err := mgr.SyncService(ctx, taskID, serviceName, strategy, statusCh)
 			close(statusCh)
-			return CommandDoneMsg{Generation: generation, Err: err, Op: "Sync service " + serviceName}
+			return CommandDoneMsg{Generation: generation, Err: err, Op: "Sync service " + serviceName, TaskID: taskID}
 		},
 		readNextLine(statusCh),
 	)
@@ -305,7 +307,7 @@ func stashServiceCmd(mgr task.Manager, taskID, serviceName string, pop bool, inc
 		if pop {
 			op = "Unstashing service " + serviceName
 		}
-		return CommandDoneMsg{Generation: generation, Err: mgr.StashService(ctx, taskID, serviceName, pop, includeUntracked), Op: op}
+		return CommandDoneMsg{Generation: generation, Err: mgr.StashService(ctx, taskID, serviceName, pop, includeUntracked), Op: op, TaskID: taskID}
 	}
 }
 
@@ -313,7 +315,7 @@ func removeServiceCmd(mgr task.Manager, taskID, serviceName string, removeBranch
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(logutil.WithTaskID(context.Background(), taskID), 30*time.Second)
 		defer cancel()
-		return CommandDoneMsg{Generation: generation, Err: mgr.RemoveService(ctx, taskID, serviceName, removeBranch), Op: "Remove service " + serviceName}
+		return CommandDoneMsg{Generation: generation, Err: mgr.RemoveService(ctx, taskID, serviceName, removeBranch), Op: "Remove service " + serviceName, TaskID: taskID}
 	}
 }
 
@@ -808,10 +810,10 @@ func shellExecCommand(command, dir string) *exec.Cmd {
 }
 
 func execShellCmd(command, dir string, generation uint64) tea.Cmd {
-	return execTeaProcess(shellExecCommand(command, dir), "Run shell command", generation)
+	return execTeaProcess(shellExecCommand(command, dir), "", "Run shell command", generation)
 }
 
-func execProcessCmd(name string, args []string, dir string, op string, generation uint64) tea.Cmd {
+func execProcessCmd(name string, args []string, dir, taskID, op string, generation uint64) tea.Cmd {
 	switch strings.TrimSuffix(strings.ToLower(filepath.Base(name)), ".exe") {
 	case "zed":
 		args = append([]string{"--new"}, args...)
@@ -820,12 +822,12 @@ func execProcessCmd(name string, args []string, dir string, op string, generatio
 	}
 	c := exec.Command(name, args...)
 	c.Dir = dir
-	return execTeaProcess(c, op, generation)
+	return execTeaProcess(c, taskID, op, generation)
 }
 
-func execTeaProcess(c *exec.Cmd, op string, generation uint64) tea.Cmd {
+func execTeaProcess(c *exec.Cmd, taskID, op string, generation uint64) tea.Cmd {
 	return tea.ExecProcess(c, func(err error) tea.Msg {
-		return execProcessDoneMsg(op, err, generation)
+		return CommandDoneMsg{Generation: generation, Err: err, Op: op, TaskID: taskID}
 	})
 }
 
@@ -835,6 +837,7 @@ func execProcessDoneMsg(op string, err error, generation uint64) tea.Msg {
 
 type ExplanationMsg struct {
 	Subject     string
+	Request     ai.FailureRequest
 	Explanation ai.Explanation
 	Err         error
 }
@@ -877,7 +880,7 @@ func trackerIssueCmd(mgr task.Manager, key string) tea.Cmd {
 func explainFailureCmd(assistant ai.Assistant, subject string, request ai.FailureRequest) tea.Cmd {
 	return func() tea.Msg {
 		explanation, err := assistant.Explain(context.Background(), request)
-		return ExplanationMsg{Subject: subject, Explanation: explanation, Err: err}
+		return ExplanationMsg{Subject: subject, Request: request, Explanation: explanation, Err: err}
 	}
 }
 
