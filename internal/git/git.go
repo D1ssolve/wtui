@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,6 +39,9 @@ type Client interface {
 	ListBranches(ctx context.Context, repoPath string, pattern string) ([]string, error)
 
 	RemoteBranchExists(ctx context.Context, repoPath, branch string) (bool, error)
+	// ListRemoteBranches lists the configured remote's tracking branches (short
+	// names, sorted, without HEAD) as of the last fetch.
+	ListRemoteBranches(ctx context.Context, repoPath string) ([]string, error)
 	RemoteRefSHA(ctx context.Context, repoPath, ref string) (string, error)
 	RemoteRefSHAAt(ctx context.Context, repoPath, capturedRemoteURL, ref string) (string, error)
 
@@ -309,6 +313,26 @@ func (c *CommandClient) RemoteBranchExists(ctx context.Context, repoPath, branch
 		}
 	}
 	return false, err
+}
+
+func (c *CommandClient) ListRemoteBranches(ctx context.Context, repoPath string) ([]string, error) {
+	if err := c.requireRemote(ctx, repoPath); err != nil {
+		return nil, err
+	}
+	// Full refnames: %(refname:short) shortens <remote>/HEAD to the bare remote name.
+	prefix := c.remote.Tracking("")
+	out, err := c.execGit(ctx, "-C", repoPath, "for-each-ref", "--format=%(refname)", prefix)
+	if err != nil {
+		return nil, err
+	}
+	var branches []string
+	for line := range strings.SplitSeq(out, "\n") {
+		if branch, ok := strings.CutPrefix(strings.TrimSpace(line), prefix); ok && branch != "" && branch != "HEAD" {
+			branches = append(branches, branch)
+		}
+	}
+	slices.Sort(branches)
+	return branches, nil
 }
 
 func (c *CommandClient) RemoteRefSHA(ctx context.Context, repoPath, ref string) (string, error) {

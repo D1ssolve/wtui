@@ -2,6 +2,7 @@ package task
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -59,6 +60,9 @@ func (m *manager) RemoveService(
 
 	if _, err := os.Stat(m.taskDir(taskID)); err != nil {
 		return fmt.Errorf("%w: %s", ErrTaskNotFound, taskID)
+	}
+	if err := m.clearServiceFlowOverride(taskID, serviceName); err != nil {
+		branchDeleteErr = errors.Join(branchDeleteErr, fmt.Errorf("remove service: clear flow override: %w", err))
 	}
 
 	taskDir := m.taskDir(taskID)

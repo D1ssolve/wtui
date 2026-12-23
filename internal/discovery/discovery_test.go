@@ -154,6 +154,10 @@ func (m *mockGitClient) RemoteBranchExists(_ context.Context, _, _ string) (bool
 	panic("mockGitClient.RemoteBranchExists called unexpectedly")
 }
 
+func (m *mockGitClient) ListRemoteBranches(_ context.Context, _ string) ([]string, error) {
+	panic("mockGitClient.ListRemoteBranches called unexpectedly")
+}
+
 func (m *mockGitClient) AddWorktreeWithTracking(_ context.Context, _, _, _, _ string) error {
 	panic("mockGitClient.AddWorktreeWithTracking called unexpectedly")
 }

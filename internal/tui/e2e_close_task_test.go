@@ -88,6 +88,19 @@ func (m *closeTaskE2EManager) StashService(_ context.Context, _, _ string, _, _ 
 
 func (m *closeTaskE2EManager) RemoveService(_ context.Context, _, _ string, _ bool) error { return nil }
 
+func (m *closeTaskE2EManager) ServiceFlowOverrides(context.Context, string) (map[string]gitflow.TaskServiceOverride, error) {
+	return nil, nil
+}
+func (m *closeTaskE2EManager) ServiceRemoteBranches(context.Context, string, string) ([]string, error) {
+	return nil, nil
+}
+func (m *closeTaskE2EManager) SetServiceFlowOverride(context.Context, string, string, gitflow.TaskServiceOverride) error {
+	return nil
+}
+func (m *closeTaskE2EManager) ClearServiceFlowOverride(context.Context, string, string) error {
+	return nil
+}
+
 func (m *closeTaskE2EManager) ValidateTask(_ context.Context, _ string) (domain.TaskValidation, error) {
 	m.validateCalls++
 	return m.validation, m.validationErr

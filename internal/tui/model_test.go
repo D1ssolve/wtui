@@ -201,6 +201,19 @@ func (m *mockManager) StashService(_ context.Context, _, _ string, _, _ bool) er
 
 func (m *mockManager) RemoveService(_ context.Context, _, _ string, _ bool) error { return nil }
 
+func (m *mockManager) ServiceFlowOverrides(context.Context, string) (map[string]gitflow.TaskServiceOverride, error) {
+	return nil, nil
+}
+func (m *mockManager) ServiceRemoteBranches(context.Context, string, string) ([]string, error) {
+	return nil, nil
+}
+func (m *mockManager) SetServiceFlowOverride(context.Context, string, string, gitflow.TaskServiceOverride) error {
+	return nil
+}
+func (m *mockManager) ClearServiceFlowOverride(context.Context, string, string) error {
+	return nil
+}
+
 func (m *mockManager) ValidateTask(_ context.Context, taskID string) (domain.TaskValidation, error) {
 	m.validateTaskID = taskID
 	return m.validateResult, m.validateErr

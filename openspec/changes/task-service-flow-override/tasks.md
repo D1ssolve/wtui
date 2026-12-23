@@ -10,11 +10,11 @@
 
 ## 2. task metadata: persist, validate, list, set and clear service overrides
 
-- [ ] 2.1 Extend `taskMetadata` with `services` and add `updateTaskMetadata` (atomic write, corrupt file not rewritten); route `writeTaskIssue` through it; verify the round trip preserves `issue` and `services` and a corrupt file keeps its bytes
-- [ ] 2.2 Add `readTaskServiceOverrides` (missing file gives nil, corrupt gives error); verify both cases in a table test
-- [ ] 2.3 Add `ListRemoteBranches` to the git `Client` and `CommandClient` and update every fake; verify a bare-origin fixture returns `develop`, `hotfix/x`, `release/3.5.0` without `HEAD`
-- [ ] 2.4 Add `ServiceFlowOverrides`, `ServiceRemoteBranches`, `SetServiceFlowOverride` and `ClearServiceFlowOverride` to `Manager`, with the lock, service, compiler, task-owned-branch, remote-branch and conflicting-MR checks; verify each rejection row
-- [ ] 2.5 Clear the override in `RemoveService` and update every `Manager` fake; verify the key is gone and `go test ./internal/task/ ./internal/git/ -run 'ServiceFlowOverride|TaskMetadata|ListRemoteBranches'` passes
+- [x] 2.1 Extend `taskMetadata` with `services` and add `updateTaskMetadata` (atomic write, corrupt file not rewritten); route `writeTaskIssue` through it; verify the round trip preserves `issue` and `services` and a corrupt file keeps its bytes
+- [x] 2.2 Add `readTaskServiceOverrides` (missing file gives nil, corrupt gives error); verify both cases in a table test
+- [x] 2.3 Add `ListRemoteBranches` to the git `Client` and `CommandClient` and update every fake; verify a bare-origin fixture returns `develop`, `hotfix/x`, `release/3.5.0` without `HEAD`
+- [x] 2.4 Add `ServiceFlowOverrides`, `ServiceRemoteBranches`, `SetServiceFlowOverride` and `ClearServiceFlowOverride` to `Manager`, with the lock, service, compiler, task-owned-branch, remote-branch and conflicting-MR checks; verify each rejection row
+- [x] 2.5 Clear the override in `RemoveService` and update every `Manager` fake; verify the key is gone and `go test ./internal/task/ ./internal/git/ -run 'ServiceFlowOverride|TaskMetadata|ListRemoteBranches'` passes
 
 ## 3. task: run every task-scoped operation on the task's layered flow
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -390,6 +391,38 @@ exit 2
 	}
 	if exists {
 		t.Fatal("RemoteBranchExists = true, want false")
+	}
+}
+
+func TestCommandClient_ListRemoteBranchesReadsTrackingRefsWithoutHEAD(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	root := t.TempDir()
+	run := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	origin, seed, clone := filepath.Join(root, "origin.git"), filepath.Join(root, "seed"), filepath.Join(root, "clone")
+	run(root, "init", "--bare", origin)
+	run(root, "init", "-b", "develop", seed)
+	run(seed, "commit", "--allow-empty", "-m", "init")
+	run(seed, "branch", "hotfix/x")
+	run(seed, "branch", "release/3.5.0")
+	run(seed, "push", origin, "develop", "hotfix/x", "release/3.5.0")
+	run(origin, "symbolic-ref", "HEAD", "refs/heads/develop")
+	run(root, "clone", origin, clone) // creates refs/remotes/origin/HEAD
+
+	client := NewCommandClient(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	got, err := client.ListRemoteBranches(t.Context(), clone)
+
+	if err != nil {
+		t.Fatalf("ListRemoteBranches: %v", err)
+	}
+	if want := []string{"develop", "hotfix/x", "release/3.5.0"}; !slices.Equal(got, want) {
+		t.Fatalf("ListRemoteBranches = %q, want %q", got, want)
 	}
 }
 

@@ -1,0 +1,131 @@
+package task
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/D1ssolve/wtui/internal/domain"
+	"github.com/D1ssolve/wtui/internal/forge"
+	"github.com/D1ssolve/wtui/internal/gitflow"
+)
+
+var (
+	ErrServiceFlowOverrideTaskBranch = errors.New("override target is a branch of this task")
+	ErrServiceFlowOverrideMRConflict = errors.New("conflicting MR")
+)
+
+func (m *manager) ServiceFlowOverrides(_ context.Context, taskID string) (map[string]gitflow.TaskServiceOverride, error) {
+	if err := validateTaskID(taskID); err != nil {
+		return nil, err
+	}
+	return m.readTaskServiceOverrides(taskID)
+}
+
+func (m *manager) ServiceRemoteBranches(ctx context.Context, taskID, service string) ([]string, error) {
+	svc, err := m.findService(ctx, taskID, service)
+	if err != nil {
+		return nil, err
+	}
+	return m.git.ListRemoteBranches(ctx, svc.RepoPath)
+}
+
+func (m *manager) SetServiceFlowOverride(ctx context.Context, taskID, service string, o gitflow.TaskServiceOverride) error {
+	unlock, err := m.lockTask(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	svc, err := m.findService(ctx, taskID, service)
+	if err != nil {
+		return err
+	}
+	o = gitflow.TaskServiceOverride{Into: strings.TrimSpace(o.Into), ThenInto: strings.TrimSpace(o.ThenInto)}
+	layer, err := m.flow.WithTaskOverrides(
+		map[string]gitflow.TaskServiceOverride{service: o},
+		map[string]gitflow.BranchType{service: gitflow.DetectBranchType(svc.Branch, m.flow)},
+	)
+	if err != nil {
+		return err
+	}
+	resolved, _ := layer.TaskOverride(service)
+	owned := m.taskCleanupBranchCandidates(taskID)
+	remote := m.cfg.ServiceRemote().String()
+	for _, target := range []string{resolved.Into, resolved.ThenInto} {
+		if target == "" {
+			continue
+		}
+		if _, ok := owned[target]; ok || target == svc.Branch {
+			return fmt.Errorf("%w: %s for %s", ErrServiceFlowOverrideTaskBranch, target, service)
+		}
+		exists, err := m.git.RemoteBranchExists(ctx, svc.RepoPath, target)
+		if err != nil {
+			return fmt.Errorf("check remote branch %s for %s: %w", target, service, err)
+		}
+		if !exists {
+			return fmt.Errorf("%w: %s on %s for %s", ErrRemoteBranchNotFound, target, remote, service)
+		}
+	}
+	if err := m.checkOverrideReviews(ctx, svc, resolved.Into); err != nil {
+		return err
+	}
+	return updateTaskMetadata(m.taskDir(taskID), func(metadata *taskMetadata) {
+		if metadata.Services == nil {
+			metadata.Services = make(map[string]gitflow.TaskServiceOverride, 1)
+		}
+		metadata.Services[service] = o
+	})
+}
+
+// checkOverrideReviews rejects a redirect while an open or merged MR from the
+// task branch already targets another branch; closed MRs are dead ends.
+func (m *manager) checkOverrideReviews(ctx context.Context, svc domain.Service, into string) error {
+	client, err := m.forgeClientForService(ctx, svc)
+	if errors.Is(err, forge.ErrForgeUnavailable) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	history, ok := client.(forge.HistoryClient)
+	if !ok {
+		return errors.New("forge does not support MR history")
+	}
+	repo := forge.ExtractRepoPath(svc.RemoteURL)
+	if repo == "" {
+		return fmt.Errorf("invalid remote for %s", svc.Name)
+	}
+	// The listing is source-scoped, so every row is a review of svc.Branch.
+	rows, err := history.MRHistory(ctx, svc.Branch, repo)
+	if err != nil {
+		return fmt.Errorf("list MRs for %s: %w", svc.Name, err)
+	}
+	for _, row := range rows {
+		if row.TargetBranch != into && !strings.EqualFold(strings.TrimSpace(row.State), "closed") {
+			return fmt.Errorf("%w: an MR from %s into %s already exists; close it or keep the default flow", ErrServiceFlowOverrideMRConflict, svc.Branch, row.TargetBranch)
+		}
+	}
+	return nil
+}
+
+func (m *manager) ClearServiceFlowOverride(ctx context.Context, taskID, service string) error {
+	unlock, err := m.lockTask(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return m.clearServiceFlowOverride(taskID, service)
+}
+
+// clearServiceFlowOverride expects the task lock to be held.
+func (m *manager) clearServiceFlowOverride(taskID, service string) error {
+	overrides, err := m.readTaskServiceOverrides(taskID)
+	if err != nil {
+		return err
+	}
+	if _, ok := overrides[service]; !ok {
+		return nil
+	}
+	return updateTaskMetadata(m.taskDir(taskID), func(metadata *taskMetadata) { delete(metadata.Services, service) })
+}

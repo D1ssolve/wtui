@@ -87,6 +87,7 @@ type mockGitClient struct {
 	remoteBranchExistsErr error
 
 	remoteBranchExistsFn func(repoPath, branch string) (bool, error)
+	remoteBranchesRes    []string
 	listWorktreesRes     []git.WorktreeEntry
 	listWorktreesErr     error
 	listWorktreesFn      func(repoPath string) ([]git.WorktreeEntry, error)
@@ -831,6 +832,10 @@ func (m *mockGitClient) RemoteBranchExists(_ context.Context, repoPath, branch s
 		return m.remoteBranchExistsFn(repoPath, branch)
 	}
 	return m.remoteBranchExistsRes, m.remoteBranchExistsErr
+}
+
+func (m *mockGitClient) ListRemoteBranches(_ context.Context, _ string) ([]string, error) {
+	return m.remoteBranchesRes, nil
 }
 
 func (m *mockGitClient) AddWorktreeWithTracking(_ context.Context, repoPath, dest, localBranch, remoteBranch string) error {

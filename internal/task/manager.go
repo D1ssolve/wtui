@@ -114,6 +114,12 @@ type Manager interface {
 
 	RemoveService(ctx context.Context, taskID string, serviceName string, removeBranch bool) error
 
+	// ServiceFlowOverrides reads the task's per-service review redirects; none gives nil.
+	ServiceFlowOverrides(ctx context.Context, taskID string) (map[string]gitflow.TaskServiceOverride, error)
+	ServiceRemoteBranches(ctx context.Context, taskID, service string) ([]string, error)
+	SetServiceFlowOverride(ctx context.Context, taskID, service string, o gitflow.TaskServiceOverride) error
+	ClearServiceFlowOverride(ctx context.Context, taskID, service string) error
+
 	ValidateTask(ctx context.Context, taskID string) (domain.TaskValidation, error)
 
 	PlanCloseTask(ctx context.Context, taskID string) (ClosePlan, error)

@@ -26,6 +26,9 @@ func (m *mockValidationGitClient) BranchExists(context.Context, string, string) 
 func (m *mockValidationGitClient) RemoteBranchExists(context.Context, string, string) (bool, error) {
 	return false, nil
 }
+func (m *mockValidationGitClient) ListRemoteBranches(context.Context, string) ([]string, error) {
+	return nil, nil
+}
 func (m *mockValidationGitClient) ListWorktrees(context.Context, string) ([]git.WorktreeEntry, error) {
 	return nil, nil
 }
