@@ -1183,6 +1183,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 			TaskIDs:         append([]string(nil), msg.TaskIDs...),
 			Versions:        copyVersionMap(msg.Versions),
 			TagDescriptions: copyVersionMap(msg.TagDescriptions),
+			Skipped:         slices.Clone(msg.Skipped),
 		}
 		m.pendingReleaseSubmit = &pending
 		preview, err := m.mgr.BuildReleasePreview(context.Background(), pending.Versions)
@@ -1207,7 +1208,9 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 			}, m.releaseTaskMergeGeneration), m.spinner.Tick)
 		}
 		m.releaseTaskMerge = nil
-		m.modal = modal.NewReleaseExecuteConfirmDialog(pending.Title, pending.TaskIDs, pending.Versions, preview, pending.Description)
+		confirm := modal.NewReleaseExecuteConfirmDialog(pending.Title, pending.TaskIDs, pending.Versions, preview, pending.Description)
+		confirm.SetSkipped(pending.Skipped)
+		m.modal = confirm
 		m.modal.SetTerminalSize(m.width, m.height)
 		return m, nil
 
@@ -1227,7 +1230,9 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		plan := msg.Plan
 		req.plan = &plan
 		submit := m.pendingReleaseSubmit
-		m.modal = modal.NewReleaseExecuteConfirmDialogWithTaskMerge(submit.Title, submit.TaskIDs, submit.Versions, req.preview, plan.Rows, req.generation, submit.Description)
+		confirm := modal.NewReleaseExecuteConfirmDialogWithTaskMerge(submit.Title, submit.TaskIDs, submit.Versions, req.preview, plan.Rows, req.generation, submit.Description)
+		confirm.SetSkipped(plan.Skipped)
+		m.modal = confirm
 		m.modal.SetTerminalSize(m.width, m.height)
 		return m, nil
 
@@ -1250,7 +1255,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		}
 		if msg.Err != nil {
 			m.modal = nil
-			m.reportFailure("Plan adding tasks to release", msg.Err)
+			m.reportReleaseTaskAddFailure(msg.Plan, msg.Err)
 			return m, nil
 		}
 		dlg.SetPlan(msg.Plan)

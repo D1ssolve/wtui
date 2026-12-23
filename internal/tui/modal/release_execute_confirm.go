@@ -30,6 +30,9 @@ type ReleaseExecuteConfirmDialog struct {
 	taskMergeRows       []task.ReleaseTaskMergeRow
 	taskMergeGeneration uint64
 	narrowRows          bool
+
+	// skipped services ship through task overrides: read-only rows, no version.
+	skipped []task.ReleaseOverrideSkip
 }
 
 func NewReleaseExecuteConfirmDialog(title string, taskIDs []string, versions map[string]string, preview task.ReleasePreview, descriptions ...string) *ReleaseExecuteConfirmDialog {
@@ -63,6 +66,11 @@ func NewReleaseExecuteConfirmDialogWithTaskMerge(title string, taskIDs []string,
 }
 
 func (d *ReleaseExecuteConfirmDialog) TaskMergeGeneration() uint64 { return d.taskMergeGeneration }
+
+// SetSkipped lists the services the release leaves to their task overrides.
+func (d *ReleaseExecuteConfirmDialog) SetSkipped(skipped []task.ReleaseOverrideSkip) {
+	d.skipped = append([]task.ReleaseOverrideSkip(nil), skipped...)
+}
 
 func (d *ReleaseExecuteConfirmDialog) canConfirm() bool {
 	if d.preview.Err != nil {
@@ -198,6 +206,10 @@ func (d *ReleaseExecuteConfirmDialog) content() string {
 			b.WriteString(dimStyle.Render(prefix + description))
 			b.WriteString("\n")
 		}
+	}
+	for _, skip := range d.skipped {
+		b.WriteString(dimStyle.Render(skip.String()))
+		b.WriteString("\n")
 	}
 
 	b.WriteString("\n")

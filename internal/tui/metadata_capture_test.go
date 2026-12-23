@@ -91,7 +91,7 @@ func captureMetadataModel(t *testing.T, width, height int, kind string) Model {
 		d := modal.NewCreateReleaseDialog([]domain.Task{{ID: "T-1", Phase: "feature", Services: []domain.Service{{Name: "api"}}}}, width, height)
 		d.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 		d.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-		d.Update(panels.ReleaseVersionsLoadedMsg{Versions: map[string]string{"api": "1.0.1"}})
+		d.Update(panels.ReleaseVersionsLoadedMsg{TaskIDs: []string{"T-1"}, Versions: map[string]string{"api": "1.0.1"}})
 		dialog = d
 	case "close":
 		dialog = modal.NewCloseTaskConfirmModal(domain.Task{ID: "T-1", Phase: "feature"}, task.ClosePlan{TaskID: "T-1", Services: []task.ServiceClosePlan{{ServiceName: "api", TagPlan: &task.TagPlan{Version: "1.0.1", TagName: "v1.0.1"}}}}, width, height)

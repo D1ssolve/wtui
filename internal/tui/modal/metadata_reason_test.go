@@ -9,14 +9,13 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/D1ssolve/wtui/internal/ai"
 	"github.com/D1ssolve/wtui/internal/domain"
-	"github.com/D1ssolve/wtui/internal/tui/panels"
 )
 
 func TestMetadata_ReleaseExplainsVersionBumpBeforeSubmit(t *testing.T) {
 	dialog := NewCreateReleaseDialog([]domain.Task{{ID: "APP-1", Phase: "feature", Services: []domain.Service{{Name: "api"}}}}, 120, 40)
 	dialog.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 	dialog.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	dialog.Update(panels.ReleaseVersionsLoadedMsg{Versions: map[string]string{"api": "1.0.1"}})
+	dialog.Update(versionsLoaded(dialog, map[string]string{"api": "1.0.1"}))
 
 	dialog.ApplyMetadataDraft(ai.Draft{
 		Title: "Search", Description: "Adds search",
@@ -41,7 +40,7 @@ func TestMetadata_ReleaseRationaleKeepsLongServiceListInsideDialog(t *testing.T)
 	dialog := NewCreateReleaseDialog([]domain.Task{{ID: "APP-1", Phase: "feature", Services: services}}, 80, 40)
 	dialog.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 	dialog.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	dialog.Update(panels.ReleaseVersionsLoadedMsg{Versions: versions})
+	dialog.Update(versionsLoaded(dialog, versions))
 
 	dialog.ApplyMetadataDraft(draft)
 

@@ -10,7 +10,6 @@ import (
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/forge"
 	"github.com/D1ssolve/wtui/internal/task"
-	"github.com/D1ssolve/wtui/internal/tui/panels"
 )
 
 func TestMetadata_ReleaseBackNavigationPreservesAcceptedServiceMetadata(t *testing.T) {
@@ -22,7 +21,7 @@ func TestMetadata_ReleaseBackNavigationPreservesAcceptedServiceMetadata(t *testi
 			}, 120, 40)
 			dialog.Update(sendKey(" "))
 			dialog.Update(sendSpecialKey(tea.KeyEnter))
-			dialog.Update(panels.ReleaseVersionsLoadedMsg{Versions: map[string]string{"api": "1.0.1"}})
+			dialog.Update(versionsLoaded(dialog, map[string]string{"api": "1.0.1"}))
 			dialog.ApplyMetadataDraft(metadataDraft())
 			dialog.Update(sendSpecialKey(tea.KeyEsc))
 			if addTask {
@@ -30,7 +29,7 @@ func TestMetadata_ReleaseBackNavigationPreservesAcceptedServiceMetadata(t *testi
 				dialog.Update(sendKey(" "))
 			}
 			dialog.Update(sendSpecialKey(tea.KeyEnter))
-			dialog.Update(panels.ReleaseVersionsLoadedMsg{Versions: map[string]string{"api": "1.0.2", "web": "0.1.0"}})
+			dialog.Update(versionsLoaded(dialog, map[string]string{"api": "1.0.2", "web": "0.1.0"}))
 			_, submit := dialog.Update(sendSpecialKey(tea.KeyEnter))
 			if submit == nil {
 				t.Fatal("accepted release cannot be submitted after back navigation")
@@ -53,7 +52,7 @@ func TestMetadata_ReleaseTagEditorLoadingShowsOnlyAvailableControls(t *testing.T
 	}, 120, 40)
 	dialog.Update(sendKey(" "))
 	dialog.Update(sendSpecialKey(tea.KeyEnter))
-	dialog.Update(panels.ReleaseVersionsLoadedMsg{Versions: map[string]string{"api": "1.0.1"}})
+	dialog.Update(versionsLoaded(dialog, map[string]string{"api": "1.0.1"}))
 	dialog.Update(sendSpecialKey(tea.KeyTab))
 	dialog.Update(sendSpecialKey(tea.KeyTab))
 	dialog.Update(sendSpecialKey(tea.KeyEnter))

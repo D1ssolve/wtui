@@ -128,6 +128,7 @@ type mockManager struct {
 	planTaskMergeRetryReleaseID string
 	planTaskAddTaskIDs          []string
 	planTaskAddResult           task.ReleaseTaskAddPlan
+	planTaskAddErr              error
 	addReleaseTasksPlans        []task.ReleaseTaskAddPlan
 	planTaskMergeRetryResult    task.ReleaseTaskMergePlan
 	planTaskMergeRetryErr       error
@@ -377,7 +378,7 @@ func (m *mockManager) RetryReleaseTaskMerges(_ context.Context, releaseID string
 
 func (m *mockManager) PlanReleaseTaskAdd(_ context.Context, _ string, taskIDs []string) (task.ReleaseTaskAddPlan, error) {
 	m.planTaskAddTaskIDs = taskIDs
-	return m.planTaskAddResult, nil
+	return m.planTaskAddResult, m.planTaskAddErr
 }
 
 func (m *mockManager) AddReleaseTasks(_ context.Context, plan task.ReleaseTaskAddPlan, _ chan<- string) (domain.Release, error) {

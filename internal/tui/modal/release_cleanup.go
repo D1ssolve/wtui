@@ -257,6 +257,7 @@ func (m *ReleaseCleanupChecklistModal) body() string {
 
 	var b strings.Builder
 	b.WriteString(renderCleanupOwnership(m.preview, normalStyle, dimStyle))
+	b.WriteString(renderCleanupOverrides(m.preview.Overrides))
 	b.WriteString("\n")
 	if m.selection.DeleteRelease {
 		b.WriteString(dimStyle.Render(releaseDeletionScope(m.preview)))
@@ -331,6 +332,57 @@ func renderCleanupOwnership(preview task.ReleaseCleanupPreview, normalStyle, dim
 		}
 	}
 	return b.String()
+}
+
+// renderCleanupOverrides lists the removed tasks' services that task overrides deliver. A kept
+// row means its task directory stays, so it stands out from the delivered ones.
+func renderCleanupOverrides(overrides []task.ReleaseCleanupOverride) string {
+	if len(overrides) == 0 {
+		return ""
+	}
+	headingStyle := lipgloss.NewStyle().Bold(true).Foreground(modalColorNormal)
+	deliveredStyle := lipgloss.NewStyle().Foreground(modalColorDim)
+	keptStyle := lipgloss.NewStyle().Foreground(modalColorWarning)
+
+	var b strings.Builder
+	b.WriteString("\n")
+	b.WriteString(headingStyle.Render("Task overrides"))
+	b.WriteString("\n")
+	for _, override := range overrides {
+		style := deliveredStyle
+		if override.Pending {
+			style = keptStyle
+		}
+		b.WriteString(style.Render("- " + override.String()))
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// cleanupOverrideCounts reports how many override rows keep their task, out of how many.
+func cleanupOverrideCounts(overrides []task.ReleaseCleanupOverride) (kept, total int) {
+	for _, override := range overrides {
+		if override.Pending {
+			kept++
+		}
+	}
+	return kept, len(overrides)
+}
+
+// cleanupOverrideSummary is the confirmations' one-line count of the task overrides; the rows
+// are on the checklist. It has no line break: it fills the line that is blank without overrides,
+// so a confirmation never grows and its key hint stays inside the terminal. Keep it within the
+// 34 cells a 40-column terminal leaves, or it wraps and adds a row.
+func cleanupOverrideSummary(overrides []task.ReleaseCleanupOverride) string {
+	kept, total := cleanupOverrideCounts(overrides)
+	if total == 0 {
+		return ""
+	}
+	style := lipgloss.NewStyle().Foreground(modalColorDim)
+	if kept > 0 {
+		style = lipgloss.NewStyle().Foreground(modalColorWarning)
+	}
+	return style.Render(fmt.Sprintf("Task overrides: %d of %d kept", kept, total))
 }
 
 func valueList(values []string) string {
@@ -460,6 +512,7 @@ func cleanupConfirmView(preview task.ReleaseCleanupPreview, warning, footer stri
 	b.WriteString(warningStyle.Render(warning))
 	b.WriteString("\n\n")
 	b.WriteString(renderCleanupSelection(preview.Selection, normalStyle))
+	b.WriteString(cleanupOverrideSummary(preview.Overrides))
 	if cleanupHasRemoteSelection(preview.Selection) {
 		b.WriteString("\n")
 		b.WriteString(normalStyle.Bold(true).Render("Remote branches on " + preview.Remote.String()))

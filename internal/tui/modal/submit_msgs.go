@@ -75,6 +75,8 @@ type SubmitCreateReleaseMsg struct {
 	TaskIDs         []string
 	Versions        map[string]string
 	TagDescriptions map[string]string
+	// Skipped services ship through task overrides; the confirmation lists them read-only.
+	Skipped []task.ReleaseOverrideSkip
 }
 
 type RequestReleaseVersionsMsg struct {

@@ -164,6 +164,11 @@ func (d *CreateReleaseDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
 		d.SetTerminalSize(m.Width, m.Height)
 		return d, nil
 	case panels.ReleaseVersionsLoadedMsg:
+		// A load that arrives after the selection changed describes other tasks: applying it
+		// would show their versions and skipped services for this selection.
+		if !slices.Equal(m.TaskIDs, d.selectedTaskIDs()) {
+			return d, nil
+		}
 		d.skipped = m.Skipped
 		d.rebuildServiceInputs()
 		d.applyVersions(m.Versions)
@@ -239,6 +244,10 @@ func (d *CreateReleaseDialog) updateTaskSelect(keyMsg tea.KeyPressMsg) (Modal, t
 			return d, nil
 		}
 		d.phase = phaseVersionInput
+		// The load for this selection is still to come; until then keep only its own skips.
+		d.skipped = slices.DeleteFunc(slices.Clone(d.skipped), func(skip task.ReleaseOverrideSkip) bool {
+			return !slices.Contains(taskIDs, skip.TaskID)
+		})
 		d.rebuildServiceInputs()
 		d.inputCursor = 0
 		d.titleFocused = true
@@ -764,8 +773,9 @@ func (d *CreateReleaseDialog) submitIfValid() tea.Cmd {
 	}
 
 	taskIDs := d.selectedTaskIDs()
+	skipped := slices.Clone(d.skipped)
 	return func() tea.Msg {
-		return SubmitCreateReleaseMsg{Title: strings.TrimSpace(d.title), Description: d.metadataValue("description"), TaskIDs: append([]string(nil), taskIDs...), Versions: versions, TagDescriptions: tagDescriptions}
+		return SubmitCreateReleaseMsg{Title: strings.TrimSpace(d.title), Description: d.metadataValue("description"), TaskIDs: append([]string(nil), taskIDs...), Versions: versions, TagDescriptions: tagDescriptions, Skipped: skipped}
 	}
 }
 

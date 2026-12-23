@@ -1217,6 +1217,9 @@ func TestLoadReleaseVersionsCmdUsesManagerProposals(t *testing.T) {
 	if !slices.Equal(mgr.proposedVersionIDs, []string{"T-1", "T-2"}) {
 		t.Fatalf("ProposeReleaseVersions task IDs = %+v", mgr.proposedVersionIDs)
 	}
+	if !slices.Equal(loaded.TaskIDs, []string{"T-1", "T-2"}) {
+		t.Fatalf("loaded task IDs = %+v, want the selection the load was requested for", loaded.TaskIDs)
+	}
 }
 
 func TestLoadReleaseVersionsCmdReturnsCommandDoneOnManagerError(t *testing.T) {

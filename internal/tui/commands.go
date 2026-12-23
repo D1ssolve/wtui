@@ -736,7 +736,7 @@ func loadReleaseVersionsCmd(mgr task.Manager, taskIDs []string, generation uint6
 			return CommandDoneMsg{Generation: generation, Err: err, Op: "Load release versions"}
 		}
 
-		return panels.ReleaseVersionsLoadedMsg{Versions: versions, Skipped: skipped}
+		return panels.ReleaseVersionsLoadedMsg{TaskIDs: taskIDs, Versions: versions, Skipped: skipped}
 	}
 }
 

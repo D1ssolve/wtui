@@ -2,6 +2,7 @@ package modal
 
 import (
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 
@@ -215,6 +216,55 @@ func TestReleaseExecuteConfirmDialog_ScrollsLongPreviewWithinTerminal(t *testing
 	_, _ = d.Update(sendKey("G"))
 	if !strings.Contains(stripAnsi(d.View()), hint("[Enter/y] execute [Esc/n] cancel")) {
 		t.Fatal("bottom hint must be visible after scrolling to end")
+	}
+}
+
+func TestReleaseExecuteConfirmDialog_TaskOverrideSkippedServicesAreReadOnlyRows(t *testing.T) {
+	skipped := []task.ReleaseOverrideSkip{
+		{TaskID: "ITPR-804", Service: "billing", Into: "hotfix/x", ThenInto: "release/3.5.0"},
+		{TaskID: "ITPR-900", Service: "ledger", Into: "hotfix/y"},
+	}
+	names := []string{"billing", "hotfix/x", "release/3.5.0", "ledger", "hotfix/y"}
+	versions := map[string]string{"api": "1.2.3"}
+	for _, tc := range []struct {
+		name  string
+		build func() *ReleaseExecuteConfirmDialog
+	}{
+		{"release cut from merged tasks", func() *ReleaseExecuteConfirmDialog {
+			return NewReleaseExecuteConfirmDialog("", []string{"ITPR-804", "ITPR-900"}, versions, overlayTestPreview())
+		}},
+		{"task MRs merged during prepare", func() *ReleaseExecuteConfirmDialog {
+			return NewReleaseExecuteConfirmDialogWithTaskMerge("", []string{"ITPR-804", "ITPR-900"}, versions, overlayTestPreview(), overlayReadyRows(), 7)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			without := stripAnsi(tc.build().View())
+			d := tc.build()
+			d.SetSkipped(skipped)
+			for _, size := range []struct{ w, h int }{{0, 0}, {120, 40}, {80, 24}} {
+				if size.w > 0 {
+					d.SetTerminalSize(size.w, size.h)
+					assertOverlayFitsTerminal(t, OverlayView(d.View(), size.w, size.h), size.w, size.h)
+				}
+				view := strings.Join(strings.Fields(stripAnsi(d.View())), "")
+				for _, name := range names {
+					if !strings.Contains(view, name) {
+						t.Fatalf("%dx%d: skipped rows lack %q:\n%s", size.w, size.h, name, stripAnsi(d.View()))
+					}
+				}
+			}
+			for _, name := range names {
+				if strings.Contains(without, name) {
+					t.Fatalf("dialog without overrides shows %q:\n%s", name, without)
+				}
+			}
+
+			_, cmd := d.Update(sendSpecialKey(tea.KeyEnter))
+			confirm, ok := execCmd(cmd).(ConfirmReleaseExecuteMsg)
+			if !ok || !maps.Equal(confirm.Versions, versions) {
+				t.Fatalf("confirm = %#v, want versions %v for the shipped services only", execCmd(cmd), versions)
+			}
+		})
 	}
 }
 

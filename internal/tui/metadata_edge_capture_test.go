@@ -74,7 +74,7 @@ func TestCaptureMetadataEdgeViews(t *testing.T) {
 					m.modal.(metadataModal).ApplyMetadataDraft(draft)
 					m.modal.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 					m.modal.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-					m.modal.Update(panels.ReleaseVersionsLoadedMsg{Versions: map[string]string{"api": "1.0.2"}})
+					m.modal.Update(panels.ReleaseVersionsLoadedMsg{TaskIDs: []string{"T-1"}, Versions: map[string]string{"api": "1.0.2"}})
 					m.modal.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 					m.modal.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 					contains = []string{"2.0.0", "Accepted tag", "Breaking API change"}
