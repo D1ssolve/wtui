@@ -345,6 +345,7 @@ func TestCommandClient_RemoteBranchExistsUsesLiveRemoteLookup(t *testing.T) {
 	fakeGit := filepath.Join(binDir, "git")
 	script := `#!/bin/sh
 printf '%s\n' "$*" >> "$GIT_ARGS_FILE"
+[ "$3" = ls-remote ] && printf 'abc\trefs/heads/feature/ABC-123\n'
 exit 0
 `
 	if err := os.WriteFile(fakeGit, []byte(script), 0o755); err != nil {
@@ -366,7 +367,7 @@ exit 0
 	if err != nil {
 		t.Fatalf("read args file: %v", err)
 	}
-	want := "-C /repo remote get-url origin\n-C /repo ls-remote --exit-code --heads origin feature/ABC-123\n"
+	want := "-C /repo remote get-url origin\n-C /repo ls-remote --exit-code --heads origin refs/heads/feature/ABC-123\n"
 	if string(args) != want {
 		t.Fatalf("git args = %q, want %q", string(args), want)
 	}
@@ -394,7 +395,10 @@ exit 2
 	}
 }
 
-func TestCommandClient_ListRemoteBranchesReadsTrackingRefsWithoutHEAD(t *testing.T) {
+// cloneOfBareOrigin returns a clone of a real bare origin holding develop (its
+// HEAD) and branches; the clone has refs/remotes/origin/HEAD.
+func cloneOfBareOrigin(t *testing.T, branches ...string) string {
+	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	root := t.TempDir()
@@ -409,11 +413,35 @@ func TestCommandClient_ListRemoteBranchesReadsTrackingRefsWithoutHEAD(t *testing
 	run(root, "init", "--bare", origin)
 	run(root, "init", "-b", "develop", seed)
 	run(seed, "commit", "--allow-empty", "-m", "init")
-	run(seed, "branch", "hotfix/x")
-	run(seed, "branch", "release/3.5.0")
-	run(seed, "push", origin, "develop", "hotfix/x", "release/3.5.0")
+	for _, branch := range branches {
+		run(seed, "branch", branch)
+	}
+	run(seed, append([]string{"push", origin, "develop"}, branches...)...)
 	run(origin, "symbolic-ref", "HEAD", "refs/heads/develop")
-	run(root, "clone", origin, clone) // creates refs/remotes/origin/HEAD
+	run(root, "clone", origin, clone)
+	return clone
+}
+
+func TestCommandClient_RemoteBranchExistsMatchesExactBranchOnRealOrigin(t *testing.T) {
+	clone := cloneOfBareOrigin(t, "archive/release/9.9.9", "release/9.9.8")
+	client := NewCommandClient(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+
+	for branch, want := range map[string]bool{
+		"release/9.9.9":         false,
+		"9.9.9":                 false,
+		"release/*":             false,
+		"release/9.9.8":         true,
+		"archive/release/9.9.9": true,
+	} {
+		got, err := client.RemoteBranchExists(t.Context(), clone, branch)
+		if err != nil || got != want {
+			t.Errorf("RemoteBranchExists(%q) = %v, %v; want %v", branch, got, err, want)
+		}
+	}
+}
+
+func TestCommandClient_ListRemoteBranchesReadsTrackingRefsWithoutHEAD(t *testing.T) {
+	clone := cloneOfBareOrigin(t, "hotfix/x", "release/3.5.0")
 
 	client := NewCommandClient(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	got, err := client.ListRemoteBranches(t.Context(), clone)

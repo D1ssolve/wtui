@@ -300,19 +300,23 @@ func (c *CommandClient) RemoteBranchExists(ctx context.Context, repoPath, branch
 	if err := c.requireRemote(ctx, repoPath); err != nil {
 		return false, err
 	}
-	_, err := c.execGit(ctx, "-C", repoPath, "ls-remote", "--exit-code", "--heads", c.remote.String(), branch)
-	if err == nil {
-		return true, nil
-	}
-
+	// ls-remote patterns match any ref ending in the pattern (and globs), so
+	// only a returned refname equal to the full branch ref proves existence.
+	ref := "refs/heads/" + branch
+	out, err := c.execGit(ctx, "-C", repoPath, "ls-remote", "--exit-code", "--heads", c.remote.String(), ref)
 	var execErr *ExecError
-	if ok := errors.As(err, &execErr); ok {
-
-		if execErr.ExitCode == 2 {
-			return false, nil
+	if errors.As(err, &execErr) && execErr.ExitCode == 2 {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for line := range strings.SplitSeq(out, "\n") {
+		if _, name, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok && name == ref {
+			return true, nil
 		}
 	}
-	return false, err
+	return false, nil
 }
 
 func (c *CommandClient) ListRemoteBranches(ctx context.Context, repoPath string) ([]string, error) {

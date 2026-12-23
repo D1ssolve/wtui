@@ -373,7 +373,10 @@ func TestServiceFlowOverride_RemoveServiceDropsKey(t *testing.T) {
 	}
 }
 
-func TestServiceFlowOverride_RealGitTaskDir(t *testing.T) {
+// realGitTask builds task taskID whose service api is a real worktree (on
+// feature/<taskID>) of a clone of a real bare origin holding develop and branches.
+func realGitTask(t *testing.T, taskID string, branches ...string) (Manager, string) {
+	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	root := t.TempDir()
@@ -384,15 +387,15 @@ func TestServiceFlowOverride_RealGitTaskDir(t *testing.T) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	const taskID = "QA-7"
 	origin, seed := filepath.Join(root, "origin.git"), filepath.Join(root, "seed")
 	repo, tasksRoot := filepath.Join(root, "repos", "api"), filepath.Join(root, ".tasks")
 	run(root, "init", "--bare", origin)
 	run(root, "init", "-b", "develop", seed)
 	run(seed, "commit", "--allow-empty", "-m", "init")
-	run(seed, "branch", "hotfix/x")
-	run(seed, "branch", "release/3.5.0")
-	run(seed, "push", origin, "develop", "hotfix/x", "release/3.5.0")
+	for _, branch := range branches {
+		run(seed, "branch", branch)
+	}
+	run(seed, append([]string{"push", origin, "develop"}, branches...)...)
 	run(origin, "symbolic-ref", "HEAD", "refs/heads/develop")
 	run(root, "clone", origin, repo)
 	if err := os.MkdirAll(filepath.Join(tasksRoot, taskID), 0o755); err != nil {
@@ -408,7 +411,24 @@ func TestServiceFlowOverride_RealGitTaskDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	mgr := New(cfg, client, discovery.New(cfg, client, logger), sln.NewManager(&mockDotnetClient{}, logger), validation.NewTaskValidator(client), flow, nil, logger)
-	dir := filepath.Join(tasksRoot, taskID)
+	return mgr, filepath.Join(tasksRoot, taskID)
+}
+
+func TestServiceFlowOverride_RealGitRejectsBranchMatchingOnlyBySuffix(t *testing.T) {
+	const taskID = "QA-8"
+	mgr, _ := realGitTask(t, taskID, "archive/release/9.9.9", "release/9.9.8")
+
+	if err := mgr.SetServiceFlowOverride(t.Context(), taskID, "api", override{Into: "release/9.9.9"}); !errors.Is(err, ErrRemoteBranchNotFound) {
+		t.Fatalf("Set release/9.9.9 err = %v, want ErrRemoteBranchNotFound", err)
+	}
+	if err := mgr.SetServiceFlowOverride(t.Context(), taskID, "api", override{Into: "release/9.9.8"}); err != nil {
+		t.Fatalf("Set release/9.9.8: %v", err)
+	}
+}
+
+func TestServiceFlowOverride_RealGitTaskDir(t *testing.T) {
+	const taskID = "QA-7"
+	mgr, dir := realGitTask(t, taskID, "hotfix/x", "release/3.5.0")
 	if err := writeTaskIssue(dir, &domain.Issue{Provider: domain.IssueGitHub, Key: "7", URL: "https://github.com/example/api/issues/7"}); err != nil {
 		t.Fatal(err)
 	}
