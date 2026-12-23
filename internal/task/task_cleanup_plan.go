@@ -362,19 +362,8 @@ func (m *manager) buildTaskCleanupPlan(ctx context.Context, request TaskCleanupR
 
 		branchType := gitflow.DetectBranchType(svc.Branch, m.flow)
 		closeRule := m.flow.RuleFor(svc.Name, branchType)
-		if closeRule.TagOnClose || closeRule.CherryPickToOpenReleases || closeRule.TriggerPipelineOnClose {
-			required := closePostActionsRequired(closeRule)
-			proofDigest, proven, proofErr := m.verifyClosePostActionProof(request.TaskID, svc, sourceSHA, required)
-			switch {
-			case proofErr != nil:
-				plan.block("service %s close post-actions proof unreadable: %v", svc.Name, proofErr)
-				continue
-			case !proven:
-				plan.block("service %s close post-actions (tag/pipeline) unproven: complete a successful close first", svc.Name)
-				continue
-			default:
-				plan.closePostActionProofs = append(plan.closePostActionProofs, proofDigest)
-			}
+		if !m.checkCleanupPostActions(&plan, request.TaskID, svc, sourceSHA, closeRule) {
+			continue
 		}
 		repoService := svc
 		if removed {
@@ -423,24 +412,13 @@ func (m *manager) buildTaskCleanupPlan(ctx context.Context, request TaskCleanupR
 		}
 		var targets []releaseCleanupTarget
 		if closeRule.CloseStrategy == gitflow.CloseStrategyReviewRequest {
-			// A follow-up source deleted after delivery proves nothing; the
-			// delivered anchor in then_into below is the proof instead.
-			intoDeleted := false
-			if overridden && closeRule.FollowUpInto != "" && len(refs) == 1 {
-				sha, err := m.git.RemoteRefSHA(ctx, svc.RepoPath, refs[0])
-				if err != nil {
-					return plan, err
-				}
-				intoDeleted = sha == ""
-			}
 			// Review targets prove independently: live source ancestry when
 			// present, otherwise authoritative merged-MR evidence per target.
-			if !intoDeleted {
-				targets, err = m.resolveReviewCleanupTargets(ctx, &plan, repoService, refs, targetBranches, sourceSHA, "task branch "+svc.Branch)
-				if err != nil {
-					return plan, err
-				}
+			targets, err = m.resolveReviewCleanupTargets(ctx, &plan, repoService, refs, targetBranches, sourceSHA, "task branch "+svc.Branch)
+			if err != nil {
+				return plan, err
 			}
+			intoDeleted := overridden && closeRule.FollowUpInto != "" && len(targets) == 0 && len(plan.preview.Blockers) == blockersBefore
 			// Multi-target proofs carry the integrated identity per target;
 			// only a single-target proof also fills the service-level field.
 			if len(targets) == 1 {
@@ -637,6 +615,24 @@ func taskCleanupHasReleaseProofCandidate(releases []domain.Release, taskID strin
 	return false
 }
 
+func (m *manager) checkCleanupPostActions(plan *TaskCleanupPlan, taskID string, svc domain.Service, source string, rule gitflow.BranchTypeRule) bool {
+	required := closePostActionsRequired(rule)
+	if len(required) == 0 {
+		return true
+	}
+	proof, proven, err := m.verifyClosePostActionProof(taskID, svc, source, required)
+	switch {
+	case err != nil:
+		plan.block("service %s close post-actions proof unreadable: %v; restore the proof and retry cleanup", svc.Name, err)
+	case !proven:
+		plan.block("service %s close post-actions (%s) unproven: complete a successful close first", svc.Name, strings.Join(required, "/"))
+	default:
+		plan.closePostActionProofs = append(plan.closePostActionProofs, proof)
+		return true
+	}
+	return false
+}
+
 // taskCleanupMergeTargetBranches resolves the branches task-cleanup must prove
 // ancestry against, mirroring CloseTask and workflow guidance: review_request
 // branch types must prove every configured ReviewTarget (a hotfix is not done
@@ -787,6 +783,11 @@ func (m *manager) resolveReviewCleanupTargets(ctx context.Context, plan *TaskCle
 			return nil, err
 		}
 		if targetSHA == "" {
+			// Both planners still require the delivered anchor in the final
+			// ref. Only its deleted intermediate may be absent from guards.
+			if o, ok := m.flow.TaskOverride(svc.Name); ok && len(refs) == 1 && o.ThenInto != "" && targetBranches[i] == o.Into {
+				continue
+			}
 			plan.block("%s merge target %s is missing", label, ref)
 			continue
 		}

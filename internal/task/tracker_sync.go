@@ -48,18 +48,62 @@ func (m *manager) trackerDeliveryReady(ctx context.Context, taskID string, issue
 	return ready, ""
 }
 
-// syncTrackerDelivery reports mr_merged once per delivered set of task heads,
-// so a re-run of M after delivery does not repeat the transition. The delivery
-// is recorded only after the tracker accepted it; a failure is returned as a
-// warning and the next M tries again, unless the issue already sits in the
+// C and M hold the task lock through the receipt check and update. M supplies
+// its inspected services; even a selected-service C must identify the whole task.
+func (m *manager) reportTaskDelivery(ctx context.Context, taskID string, services []domain.Service, statusCh chan<- string) (bool, string) {
+	deferred := func(err error) (bool, string) {
+		return false, fmt.Sprintf("[tracker] %s: mr_merged deferred: %v; refresh the task and retry", taskID, err)
+	}
+	metadata, err := readTaskMetadata(m.taskDir(taskID))
+	if err != nil {
+		return deferred(err)
+	}
+	issue := metadata.Issue
+	ready, warning := m.trackerDeliveryReady(ctx, taskID, issue)
+	if !ready || issue == nil || issue.Provider != domain.IssueJira || onMRMerged(m.cfg.Tracker.Transitions) == "" {
+		return ready, warning
+	}
+	if services == nil {
+		services, err = m.ListServices(ctx, taskID)
+		if err != nil {
+			return deferred(err)
+		}
+	}
+	var delivery []string
+	for _, svc := range services {
+		head, err := m.git.ResolveRef(ctx, svc.RepoPath, "refs/heads/"+svc.Branch)
+		if err != nil {
+			return deferred(fmt.Errorf("resolve %s branch %s: %w", svc.Name, svc.Branch, err))
+		}
+		if head == "" {
+			return deferred(fmt.Errorf("missing %s branch head %s", svc.Name, svc.Branch))
+		}
+		// Preserve M's existing receipt: one entry per review target.
+		copies := 1
+		if m.isMultiTargetReview(svc.Name, svc.Branch) {
+			copies = len(appendUnique(nil, m.taskTrainTargets(svc)...))
+		}
+		for range copies {
+			delivery = append(delivery, svc.Name+"@"+head)
+		}
+	}
+	if len(delivery) == 0 {
+		return deferred(errors.New("no service heads found"))
+	}
+	return true, m.syncTrackerDelivery(ctx, taskID, issue, delivery, statusCh)
+}
+
+// syncTrackerDelivery reports mr_merged once per delivered set of task heads.
+// Record only after acceptance; a failure warns and the next C or M retries
+// unless the issue already sits in the
 // target status: the tracker offers no transition to it, so a retry could
 // never succeed.
-func (m *manager) syncTrackerDelivery(ctx context.Context, taskID string, issue *domain.Issue, delivery []string) string {
+func (m *manager) syncTrackerDelivery(ctx context.Context, taskID string, issue *domain.Issue, delivery []string, statusCh chan<- string) string {
 	if m.tracker == nil || issue == nil || issue.Provider != domain.IssueJira {
 		return ""
 	}
 	failed := func(err error) string {
-		return "[tracker] " + issue.Key + ": mr_merged failed: " + err.Error() + "; press M again to retry the tracker update"
+		return "[tracker] " + issue.Key + ": mr_merged failed: " + err.Error() + "; retry the task action to update the tracker"
 	}
 	// reported is empty when the tracker holds the delivery, else the warning.
 	reported := func() string {
@@ -72,20 +116,22 @@ func (m *manager) syncTrackerDelivery(ctx context.Context, taskID string, issue 
 		}
 		return failed(err)
 	}
-	if len(delivery) == 0 {
-		return reported()
-	}
 	key := strings.Join(slices.Sorted(slices.Values(delivery)), ",")
 	dir := m.taskDir(taskID)
-	if metadata, err := readTaskMetadata(dir); err == nil && metadata.TrackerDelivery == key {
+	metadata, err := readTaskMetadata(dir)
+	if err != nil {
+		return failed(err)
+	}
+	if metadata.TrackerDelivery == key {
 		return ""
 	}
 	if warning := reported(); warning != "" {
 		return warning
 	}
 	if err := updateTaskMetadata(dir, func(metadata *taskMetadata) { metadata.TrackerDelivery = key }); err != nil {
-		return "[tracker] " + issue.Key + ": mr_merged sent but not recorded: " + err.Error() + "; the next M moves the issue again"
+		return "[tracker] " + issue.Key + ": mr_merged sent but not recorded: " + err.Error() + "; verify the issue before retrying"
 	}
+	sendLine(ctx, statusCh, "[tracker] "+issue.Key+" → "+onMRMerged(m.cfg.Tracker.Transitions))
 	return ""
 }
 
@@ -119,7 +165,11 @@ func (m *manager) syncTracker(ctx context.Context, issue *domain.Issue, pick fun
 		}
 	}
 	cfg := m.cfg.Tracker
-	if status := pick(cfg.Transitions); status != "" {
+	var status string
+	if pick != nil {
+		status = pick(cfg.Transitions)
+	}
+	if status != "" {
 		if err := m.tracker.Transition(ctx, issue.Key, status); err != nil {
 			warn("move to "+status, err)
 		} else if statusCh != nil {

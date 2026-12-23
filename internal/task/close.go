@@ -212,12 +212,19 @@ func (m *manager) CloseTask(ctx context.Context, params CloseTaskParams) (CloseT
 	}
 	result, err := m.closeTask(ctx, params)
 	if m.tracker != nil && (!params.DryRun || len(m.taskOverrides) == 0) {
-		issue := m.taskIssue(ctx, m.taskDir(params.TaskID))
 		urls := slices.DeleteFunc(slices.Clone(result.MRURLs), func(url string) bool { return result.reusedURLs[url] })
-		var ready bool
-		if err == nil && result.Success {
-			var warning string
-			ready, warning = m.trackerDeliveryReady(ctx, params.TaskID, issue)
+		transition := onMROpened
+		drySuccess := params.DryRun && err == nil && result.Success
+		if drySuccess {
+			// Preserve the legacy plain dry run without recording a delivery.
+			transition = onMRMerged
+		} else if err == nil && result.Success {
+			ready, warning := m.reportTaskDelivery(ctx, params.TaskID, nil, params.StatusCh)
+			if ready {
+				transition = nil // only comment on newly created MRs
+			} else if warning != "" {
+				urls = nil // delivery could not be checked; defer tracker calls
+			}
 			if warning != "" {
 				result.Steps = append(result.Steps, CloseTaskStep{Name: "tracker", Status: StepStatusSkipped, Message: warning})
 				if params.StatusCh != nil {
@@ -225,10 +232,9 @@ func (m *manager) CloseTask(ctx context.Context, params CloseTaskParams) (CloseT
 				}
 			}
 		}
-		if ready {
-			m.syncTracker(ctx, issue, onMRMerged, urls, params.StatusCh)
-		} else if len(urls) > 0 {
-			m.syncTracker(ctx, issue, onMROpened, urls, params.StatusCh)
+		if len(urls) > 0 || drySuccess {
+			issue := m.taskIssue(ctx, m.taskDir(params.TaskID))
+			m.syncTracker(ctx, issue, transition, urls, params.StatusCh)
 		}
 	}
 	if err == nil && result.Success {

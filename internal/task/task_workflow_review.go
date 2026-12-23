@@ -28,12 +28,12 @@ func (m *manager) serviceDelivered(ctx context.Context, svc domain.Service, rule
 	if head == "" {
 		return false, "", "", errors.New("missing task branch head")
 	}
-	sourceExists := true
-	if target != "" {
-		sourceExists, err = m.git.RemoteBranchExists(ctx, svc.RepoPath, source)
-		if err != nil {
-			return false, "", "", err
-		}
+	sourceExists, err := m.git.RemoteBranchExists(ctx, svc.RepoPath, source)
+	if err != nil {
+		return false, "", "", err
+	}
+	if !sourceExists && target == "" {
+		return false, "", "", fmt.Errorf("%w: %s; restore the review target and refresh", ErrRemoteBranchNotFound, source)
 	}
 	var contained bool
 	if sourceExists {

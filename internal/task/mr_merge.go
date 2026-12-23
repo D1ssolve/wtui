@@ -44,7 +44,7 @@ type TaskMergeResult struct {
 	// TrackerWarning is set when the tracker update failed; the next M retries it.
 	TrackerWarning string
 
-	delivery []string // service@task-head per merged service, for tracker idempotence
+	delivery []domain.Service // inspected services, used only after a complete task merge
 }
 
 func (m *manager) InspectTaskMerge(ctx context.Context, taskID string) (TaskMergeInspection, error) {
@@ -158,11 +158,7 @@ func (m *manager) mergeTaskMRs(ctx context.Context, taskID, serviceName string, 
 		err = m.afterTaskAction(ctx, tf, gitflow.EventActionMergeReviews, nil)
 	}
 	if err == nil && serviceName == "" && len(result.Merged) > 0 && len(result.Skipped)+len(result.Queued)+len(result.Errs) == 0 && m.tracker != nil {
-		issue := m.taskIssue(ctx, m.taskDir(taskID))
-		ready, warning := m.trackerDeliveryReady(ctx, taskID, issue)
-		if ready {
-			warning = m.syncTrackerDelivery(ctx, taskID, issue, result.delivery)
-		}
+		_, warning := m.reportTaskDelivery(ctx, taskID, result.delivery, nil)
 		if warning != "" {
 			result.TrackerWarning = warning
 			result.Steps = append(result.Steps, warning)
@@ -329,15 +325,8 @@ func (m *manager) mergeTaskReviews(ctx context.Context, taskID, serviceName stri
 	}
 
 	if serviceName == "" && m.tracker != nil {
-		for _, name := range result.Merged {
-			svc := services[name]
-			head, err := m.git.ResolveRef(ctx, svc.RepoPath, "refs/heads/"+svc.Branch)
-			if err != nil || head == "" {
-				// Without an identity every run reports, as before.
-				result.delivery = nil
-				break
-			}
-			result.delivery = append(result.delivery, name+"@"+head)
+		for _, svc := range services {
+			result.delivery = append(result.delivery, svc)
 		}
 	}
 	if !matched {
