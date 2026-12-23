@@ -241,6 +241,37 @@ func TestTrackerDeliveryOncePerMerge(t *testing.T) {
 	}
 }
 
+// A failed tracker call is not a delivery: it is not recorded, M reports it
+// as a structured warning, and the next M tries again until one call succeeds.
+func TestTrackerDeliveryRetriedAfterFailure(t *testing.T) {
+	f := newChain(t, true)
+	f.add(1, chainSource, chainTarget, f.head, "open", "")
+	delivered := "transition " + chainID + " Delivered"
+	recorded := func() string {
+		metadata, err := readTaskMetadata(f.m.taskDir(chainID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return metadata.TrackerDelivery
+	}
+
+	f.tracker.err = errors.New("jira unavailable")
+	for run := range 2 {
+		r := f.merge()
+		if !slices.Equal(r.Merged, []string{"api"}) || r.TrackerWarning == "" || recorded() != "" || len(f.tracker.calls) != run+1 {
+			t.Fatalf("failing run %d: merged=%v warning=%q recorded=%q tracker=%q", run, r.Merged, r.TrackerWarning, recorded(), f.tracker.calls)
+		}
+	}
+
+	f.tracker.err = nil
+	if r := f.merge(); r.TrackerWarning != "" || recorded() == "" || !slices.Equal(f.tracker.calls, []string{delivered, delivered, delivered}) {
+		t.Fatalf("healthy run: warning=%q recorded=%q tracker=%q", r.TrackerWarning, recorded(), f.tracker.calls)
+	}
+	if r := f.merge(); r.TrackerWarning != "" || len(f.tracker.calls) != 3 {
+		t.Fatalf("after delivery: warning=%q tracker=%q", r.TrackerWarning, f.tracker.calls)
+	}
+}
+
 // Pins 8878cf5 behaviour: a successful dry-run C of a task without overrides
 // moves the Jira issue exactly as before overrides existed.
 func TestCloseDryRunTrackerWithoutOverride(t *testing.T) {
