@@ -44,16 +44,6 @@ func (m *manager) prepareServiceReviews(ctx context.Context, svc domain.Service,
 			return r, fmt.Errorf("unexpected open MR !%d from %s into %s; expected %s into %v", row.Number, row.SourceBranch, row.TargetBranch, svc.Branch, plan.ReviewTargets)
 		}
 	}
-	for _, target := range appendUnique(nil, plan.ReviewTargets...) {
-		state, sha, err := m.classifyReview(ctx, svc, target, r.repo, client, rows)
-		if err != nil {
-			return r, err
-		}
-		r.targets = append(r.targets, targetReview{target, state, sha})
-	}
-	if len(r.targets) == 0 {
-		return r, ErrNoMergeTargets
-	}
 	if plan.FollowUp != nil {
 		done, anchor, blocker, err := m.serviceDelivered(ctx, svc, m.branchRule(svc.Name, svc.Branch))
 		if err != nil {
@@ -63,13 +53,24 @@ func (m *manager) prepareServiceReviews(ctx context.Context, svc domain.Service,
 			return r, errors.New(blocker)
 		}
 		if anchor != "" {
-			r.targets[0] = targetReview{plan.FollowUp.Source, reviewCloseVerified, anchor}
+			r.targets = append(r.targets, targetReview{plan.FollowUp.Source, reviewCloseVerified, anchor})
 			if !done {
 				if _, err := m.inspectFollowUp(ctx, svc, *plan.FollowUp, anchor); err != nil {
 					return r, err
 				}
 			}
+			return r, nil
 		}
+	}
+	for _, target := range appendUnique(nil, plan.ReviewTargets...) {
+		state, sha, err := m.classifyReview(ctx, svc, target, r.repo, client, rows)
+		if err != nil {
+			return r, err
+		}
+		r.targets = append(r.targets, targetReview{target, state, sha})
+	}
+	if len(r.targets) == 0 {
+		return r, ErrNoMergeTargets
 	}
 	return r, nil
 }

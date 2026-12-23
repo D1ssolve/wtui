@@ -211,10 +211,21 @@ func (m *manager) CloseTask(ctx context.Context, params CloseTaskParams) (CloseT
 		return CloseTaskResult{TaskID: params.TaskID}, err
 	}
 	result, err := m.closeTask(ctx, params)
-	if !params.DryRun && m.tracker != nil {
+	if m.tracker != nil && (!params.DryRun || len(m.taskOverrides) == 0) {
 		issue := m.taskIssue(ctx, m.taskDir(params.TaskID))
 		urls := slices.DeleteFunc(slices.Clone(result.MRURLs), func(url string) bool { return result.reusedURLs[url] })
-		if err == nil && result.Success && m.trackerDeliveryReady(ctx, params.TaskID) {
+		var ready bool
+		if err == nil && result.Success {
+			var warning string
+			ready, warning = m.trackerDeliveryReady(ctx, params.TaskID, issue)
+			if warning != "" {
+				result.Steps = append(result.Steps, CloseTaskStep{Name: "tracker", Status: StepStatusSkipped, Message: warning})
+				if params.StatusCh != nil {
+					sendLine(ctx, params.StatusCh, warning)
+				}
+			}
+		}
+		if ready {
 			m.syncTracker(ctx, issue, onMRMerged, urls, params.StatusCh)
 		} else if len(urls) > 0 {
 			m.syncTracker(ctx, issue, onMROpened, urls, params.StatusCh)

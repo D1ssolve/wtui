@@ -28,30 +28,23 @@ func (m *manager) serviceDelivered(ctx context.Context, svc domain.Service, rule
 	if head == "" {
 		return false, "", "", errors.New("missing task branch head")
 	}
+	sourceExists := true
 	if target != "" {
-		exists, err := m.git.RemoteBranchExists(ctx, svc.RepoPath, source)
+		sourceExists, err = m.git.RemoteBranchExists(ctx, svc.RepoPath, source)
 		if err != nil {
 			return false, "", "", err
 		}
-		if !exists {
-			// The owning task may have deleted the branch after delivery.
-			done, err := m.anchorContained(ctx, svc, head, target)
-			if err != nil {
-				return false, "", "", err
-			}
-			if done {
-				return true, head, "", nil
-			}
-			return false, "", fmt.Sprintf("follow-up source %s no longer exists on %s; merge the work into %s manually, then refresh", source, m.cfg.ServiceRemote(), target), nil
-		}
 	}
-	contained, err := m.git.IsAncestor(ctx, svc.RepoPath, head, m.cfg.ServiceRemote().Tracking(source))
-	if err != nil {
-		return false, "", "", err
+	var contained bool
+	if sourceExists {
+		contained, err = m.git.IsAncestor(ctx, svc.RepoPath, head, m.cfg.ServiceRemote().Tracking(source))
+		if err != nil {
+			return false, "", "", err
+		}
 	}
 	// A numbered primary merge is stronger evidence than ancestry: the
 	// release might contain the task head but not the merge resolution.
-	if !contained || (target != "" && len(m.forgeClients) > 0) {
+	if (sourceExists && !contained) || (target != "" && len(m.forgeClients) > 0) {
 		client, repo, err := m.serviceForgeTarget(ctx, svc)
 		if err != nil {
 			return false, "", "", err
@@ -64,16 +57,16 @@ func (m *manager) serviceDelivered(ctx context.Context, svc domain.Service, rule
 		if err != nil {
 			return false, "", "", err
 		}
-		state, sha, err := m.classifyReview(ctx, svc, source, repo, client, rows)
+		state, sha, err := m.reviewEvidence(ctx, svc, source, repo, client, rows, !sourceExists)
 		if err != nil {
 			return false, "", "", err
 		}
-		if state == reviewCloseVerified {
+		if state == reviewCloseVerified || state == reviewCloseAnchor {
 			anchor = sha
 		}
 	}
 	if anchor == "" {
-		if !contained {
+		if sourceExists && !contained {
 			return false, "", "", nil
 		}
 		anchor = head
@@ -82,6 +75,9 @@ func (m *manager) serviceDelivered(ctx context.Context, svc domain.Service, rule
 		return true, anchor, "", nil
 	}
 	done, err := m.anchorContained(ctx, svc, anchor, target)
+	if err == nil && !done && !sourceExists {
+		return false, "", fmt.Sprintf("follow-up source %s no longer exists on %s; merge the work into %s manually, then refresh", source, m.cfg.ServiceRemote(), target), nil
+	}
 	return done, anchor, "", err
 }
 

@@ -15,20 +15,35 @@ var ErrTrackerNotConfigured = errors.New("tracker is not configured; add a track
 
 // A successful primary merge or selected-service close alone says nothing
 // about delivery of the other services in a chained task.
-func (m *manager) trackerDeliveryReady(ctx context.Context, taskID string) bool {
-	if len(m.taskOverrides) == 0 {
-		return true
+func (m *manager) trackerDeliveryReady(ctx context.Context, taskID string, issue *domain.Issue) (bool, string) {
+	if len(m.taskOverrides) == 0 || issue == nil || issue.Provider != domain.IssueJira {
+		return true, ""
+	}
+	warn := func(reason string) (bool, string) {
+		return false, "[tracker] " + issue.Key + ": mr_merged skipped: " + reason + "; refresh workflow and retry"
 	}
 	summary, err := m.TaskWorkflow(ctx, taskID)
-	if err != nil || len(summary.Services) == 0 || summary.Blocker != "" {
-		return false
+	if err != nil {
+		return warn(err.Error())
 	}
+	if len(summary.Services) == 0 {
+		if summary.Blocker != "" {
+			return warn(summary.Blocker)
+		}
+		return warn("no services found during delivery check")
+	}
+	ready := summary.Blocker == ""
 	for _, row := range summary.Services {
+		// TaskWorkflow converts per-service fetch and forge failures into
+		// failed rows, retaining the original diagnostic in Detail.
+		if row.Status == "failed" {
+			return warn(row.ServiceName + ": " + row.Detail)
+		}
 		if row.Status != "merged" && row.Status != "none" {
-			return false
+			ready = false
 		}
 	}
-	return true
+	return ready, ""
 }
 
 func (m *manager) ListTrackerIssues(ctx context.Context, query string) ([]tracker.Issue, error) {

@@ -425,6 +425,116 @@ func TestFollowUpSquashPruneCleanup(t *testing.T) {
 	}
 }
 
+func TestFollowUpSourceDeleted(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		squash, done bool
+	}{
+		{"squash", true, true},
+		{"ancestry", false, true},
+		{"task-head-only", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChain(t, !tc.squash)
+			anchor := f.head
+			if tc.squash {
+				anchor = f.git("commit-tree", "HEAD^{tree}", "-p", f.base, "-m", "squash")
+				f.git("push", "origin", anchor+":refs/heads/"+chainSource)
+				f.add(4, chainBranch, chainSource, f.head, "merged", anchor)
+			}
+			published := anchor
+			if !tc.done {
+				published = f.head
+			}
+			f.git("push", "origin", published+":refs/heads/"+chainTarget)
+			for _, deleted := range []bool{false, true} {
+				if deleted {
+					f.git("push", "origin", "--delete", chainSource)
+				}
+				row := f.row()
+				if (row.Status == "merged") != tc.done || (row.Blocker != "") != (deleted && !tc.done) {
+					t.Errorf("deleted=%t anchor=%s row=%+v", deleted, anchor, row)
+				}
+				c, err := f.m.ScanPrunableTasks(t.Context())
+				if err != nil || len(c) != 1 || len(c[0].Services) != 1 || c[0].Prunable != tc.done || c[0].Services[0].IsMerged != tc.done || c[0].Services[0].Err != nil {
+					t.Errorf("deleted=%t prune=%+v err=%v", deleted, c, err)
+				}
+			}
+			if tc.done {
+				if r := f.close(); !r.Success || r.Waiting || len(f.created) != 0 {
+					t.Fatal(r)
+				}
+			}
+		})
+	}
+}
+
+func TestFollowUpTrackerDryRun(t *testing.T) {
+	f := newChain(t, true)
+	for _, scoped := range []bool{true, false} {
+		if !scoped {
+			if err := f.m.ClearServiceFlowOverride(t.Context(), chainID, "api"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r, err := f.m.CloseTask(t.Context(), CloseTaskParams{TaskID: chainID, DryRun: true})
+		if err != nil || !r.Success || (scoped && len(f.tracker.calls) != 0) || (!scoped && !slices.Equal(f.tracker.calls, []string{"transition " + chainID + " Delivered"})) {
+			t.Fatal(scoped, r, err, f.tracker.calls)
+		}
+	}
+}
+
+// Fail the next fetch only after the operation has proved final containment.
+type trackerRefreshGit struct {
+	git.Client
+	remaining int
+	err       error
+}
+
+func (g *trackerRefreshGit) IsAncestor(ctx context.Context, repo, ancestor, descendant string) (bool, error) {
+	ok, err := g.Client.IsAncestor(ctx, repo, ancestor, descendant)
+	if ok && descendant == "refs/remotes/origin/"+chainTarget {
+		g.remaining--
+	}
+	return ok, err
+}
+
+func (g *trackerRefreshGit) Fetch(ctx context.Context, repo string) error {
+	if g.remaining == 0 {
+		return g.err
+	}
+	return g.Client.Fetch(ctx, repo)
+}
+
+func TestFollowUpTrackerRefreshFailure(t *testing.T) {
+	for _, op := range []string{"close", "merge"} {
+		t.Run(op, func(t *testing.T) {
+			f := newChain(t, true)
+			failure := errors.New("fixture-refresh-E42")
+			g := &trackerRefreshGit{Client: f.g, remaining: 1, err: failure}
+			f.m.git = g
+			if op == "close" {
+				f.git("push", "origin", "HEAD:refs/heads/"+chainTarget)
+				g.remaining = 2 // preflight and execution
+				r := f.close()
+				status, msg := closeStepStatus(r, "tracker")
+				if !r.Success || status != StepStatusSkipped || !strings.Contains(msg, failure.Error()) {
+					t.Fatal(r)
+				}
+			} else {
+				f.add(1, chainSource, chainTarget, f.head, "open", "")
+				r := f.merge()
+				if !slices.Equal(r.Merged, []string{"api"}) || len(r.Errs) != 0 || !strings.Contains(strings.Join(r.Steps, "\n"), failure.Error()) {
+					t.Fatal(r)
+				}
+			}
+			if len(f.tracker.calls) != 0 {
+				t.Fatal(f.tracker.calls)
+			}
+		})
+	}
+}
+
 func TestFollowUpReleasedManifest(t *testing.T) {
 	f := newChain(t, true)
 	m := f.m

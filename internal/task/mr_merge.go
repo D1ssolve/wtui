@@ -153,8 +153,13 @@ func (m *manager) mergeTaskMRs(ctx context.Context, taskID, serviceName string, 
 	if err == nil {
 		err = m.afterTaskAction(ctx, tf, gitflow.EventActionMergeReviews, nil)
 	}
-	if err == nil && serviceName == "" && len(result.Merged) > 0 && len(result.Skipped)+len(result.Queued)+len(result.Errs) == 0 && m.tracker != nil && m.trackerDeliveryReady(ctx, taskID) {
-		m.syncTracker(ctx, m.taskIssue(ctx, m.taskDir(taskID)), onMRMerged, nil, nil)
+	if err == nil && serviceName == "" && len(result.Merged) > 0 && len(result.Skipped)+len(result.Queued)+len(result.Errs) == 0 && m.tracker != nil {
+		issue := m.taskIssue(ctx, m.taskDir(taskID))
+		if ready, warning := m.trackerDeliveryReady(ctx, taskID, issue); ready {
+			m.syncTracker(ctx, issue, onMRMerged, nil, nil)
+		} else if warning != "" {
+			result.Steps = append(result.Steps, warning)
+		}
 	}
 	return result, err
 }

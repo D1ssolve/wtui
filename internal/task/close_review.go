@@ -24,6 +24,7 @@ const (
 	// SHA passed fresh target containment; the caller may run post-actions
 	// against the accepted merge SHA.
 	reviewCloseVerified = "verified"
+	reviewCloseAnchor   = "anchor"
 )
 
 type reviewSourcePublication struct {
@@ -83,6 +84,12 @@ func (m *manager) publishReviewSource(ctx context.Context, svc domain.Service, p
 }
 
 func (m *manager) classifyReview(ctx context.Context, svc domain.Service, target, repo string, client forge.ForgeClient, rows []forge.MRInfo) (string, string, error) {
+	return m.reviewEvidence(ctx, svc, target, repo, client, rows, false)
+}
+
+// A deleted intermediate target can no longer prove containment. Its numbered
+// merge identifies a candidate anchor only; the final target must prove it.
+func (m *manager) reviewEvidence(ctx context.Context, svc domain.Service, target, repo string, client forge.ForgeClient, rows []forge.MRInfo, targetDeleted bool) (string, string, error) {
 	removal := m.sourceRemovedOnMerge(svc.Name, svc.Branch)
 	const inspect = "inspect MR source, target and state in the forge; refresh before retrying"
 	if svc.Branch == "" || target == "" {
@@ -157,6 +164,12 @@ func (m *manager) classifyReview(ctx context.Context, svc domain.Service, target
 	}
 	if err := validateHotfixMRIdentity(svc, head, want, fresh); err != nil {
 		return "", "", fmt.Errorf("merged MR !%d: %w", want.Number, err)
+	}
+	if targetDeleted {
+		if strings.TrimSpace(fresh.MergedSHA) == "" {
+			return "", "", fmt.Errorf("merged MR !%d has no merged SHA", want.Number)
+		}
+		return reviewCloseAnchor, fresh.MergedSHA, nil
 	}
 	mergeSHA, err := m.verifyHotfixMergeSHA(ctx, svc, target, fresh)
 	if err != nil {
