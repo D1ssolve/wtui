@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,6 +99,82 @@ func TestAddReleaseTasks_BlockedPlanCannotBeConfirmed(t *testing.T) {
 	}
 	if len(mgr.addReleaseTasksPlans) != 0 {
 		t.Fatal("blocked plan reached AddReleaseTasks")
+	}
+}
+
+func planFirstAddableTask(t *testing.T, m Model) Model {
+	t.Helper()
+	updated, _ := m.Update(sendKey("A"))
+	m, _ = runModalKey(t, updated.(Model), sendKey(" "))
+	m, submit := runModalKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	updated, cmd := m.Update(submit)
+	updated, _ = updated.(Model).Update(findMsgInBatch(t, cmd))
+	return updated.(Model)
+}
+
+func TestAddReleaseTasks_PlanListsServicesSkippedByTaskOverride(t *testing.T) {
+	prepared := time.Now()
+	skip := task.ReleaseOverrideSkip{TaskID: "APP-1", Service: "billing", Into: "hotfix/x", ThenInto: "release/3.5.0"}
+	for _, tc := range []struct {
+		name    string
+		skipped []task.ReleaseOverrideSkip
+	}{
+		{"task override delivers one service", []task.ReleaseOverrideSkip{skip}},
+		{"no task overrides", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mgr := &mockManager{planTaskAddResult: task.ReleaseTaskAddPlan{ReleaseID: "rel-1", TaskIDs: []string{"APP-1"}, Skipped: tc.skipped, Services: []task.ReleaseTaskAddService{{
+				ServiceName: "api", ReleaseBranch: "release/1.0.0", ReleaseTipSHA: "aaaa1111",
+				Branches: []task.ReleaseTaskAddBranch{{TaskID: "APP-1", Branch: "feature/APP-1", HeadSHA: "bbbb2222"}},
+			}}}}
+			m := planFirstAddableTask(t, addTasksModel(t, mgr, domain.Release{ID: "rel-1", Status: domain.ReleaseStatusPrepared, PreparedAt: &prepared}))
+
+			dlg, ok := m.modal.(*modal.AddReleaseTasksDialog)
+			if !ok || dlg.Plan() == nil || !dlg.Plan().Ready() {
+				t.Fatalf("modal = %T, want the add dialog with a plan that can be confirmed", m.modal)
+			}
+			view := strings.Join(strings.Fields(stripANSIForModel(dlg.View())), "")
+			for _, name := range []string{skip.Service, skip.Into, skip.ThenInto} {
+				if got := strings.Contains(view, name); got != (tc.skipped != nil) {
+					t.Fatalf("plan shows %q = %v, want %v:\n%s", name, got, tc.skipped != nil, stripANSIForModel(dlg.View()))
+				}
+			}
+		})
+	}
+}
+
+func TestAddReleaseTasks_AllOverridden_ReportsSkippedServicesWithOneNextStep(t *testing.T) {
+	prepared := time.Now()
+	skipped := []task.ReleaseOverrideSkip{
+		{TaskID: "APP-1", Service: "billing", Into: "hotfix/x", ThenInto: "release/3.5.0"},
+		{TaskID: "APP-1", Service: "ledger", Into: "hotfix/y"},
+	}
+	planErr := fmt.Errorf("%w: APP-1 %s; APP-1 %s; nothing is left to add to release rel-1", task.ErrReleaseTasksAllOverridden, skipped[0], skipped[1])
+	mgr := &mockManager{planTaskAddResult: task.ReleaseTaskAddPlan{ReleaseID: "rel-1", TaskIDs: []string{"APP-1"}, Skipped: skipped}, planTaskAddErr: planErr}
+	m := planFirstAddableTask(t, addTasksModel(t, mgr, domain.Release{ID: "rel-1", Status: domain.ReleaseStatusPrepared, PreparedAt: &prepared}))
+
+	if m.modal != nil || m.opRunning || len(mgr.addReleaseTasksPlans) != 0 {
+		t.Fatalf("modal=%T opRunning=%v executed=%d, want a closed dialog and nothing added", m.modal, m.opRunning, len(mgr.addReleaseTasksPlans))
+	}
+	output := m.outputPanel.RecentText(10)
+	if !strings.Contains(output, task.ErrReleaseTasksAllOverridden.Error()) {
+		t.Fatalf("output lacks the cause:\n%s", output)
+	}
+	for _, skip := range skipped {
+		for _, name := range []string{skip.TaskID, skip.Service, skip.Into, skip.ThenInto} {
+			if !strings.Contains(output, name) {
+				t.Fatalf("output lacks %q of skipped service %s:\n%s", name, skip.Service, output)
+			}
+		}
+	}
+	for _, line := range strings.Split(output, "\n") {
+		if strings.Contains(line, skipped[0].Service) && strings.Contains(line, skipped[1].Service) {
+			t.Fatalf("skipped services share a line the viewport clips:\n%s", output)
+		}
+	}
+	_, next := m.failureNext(planErr)
+	if next == m.diagnosisAction() || strings.Count(output, next) != 1 {
+		t.Fatalf("output must give this failure's own next step %q once:\n%s", next, output)
 	}
 }
 

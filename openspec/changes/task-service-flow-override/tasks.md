@@ -39,7 +39,7 @@
 
 - [x] 5.1 Grep each release producer for rule reads, record the list in the evidence file, and resolve the task-scoped flow at each; verify the grep output
 - [x] 5.2 Skip overridden services in the release task plan, merge steps and version proposal, list them as delivered by task override, and make `checkReleaseTaskRule` skip instead of block; verify the mixed-task release plan test
-- [ ] 5.3 Show skipped services as read-only rows with no version input in the release dialog and its preview; verify `go test ./internal/tui/modal/ -run 'CreateRelease.*Override'`
+- [x] 5.3 Show skipped services as read-only rows with no version input in the release dialog and its preview; verify `go test ./internal/tui/modal/ -run 'CreateRelease.*Override'`
 - [x] 5.4 Keep the task directory, `.wtui-task.json` and the overridden worktree in release cleanup while the follow-up is pending, and schedule removal once it is done; verify both cleanup cases
 - [x] 5.5 Verify corrupt metadata fails release preparation with the task id and leaves the release directory unchanged, and that the existing release tests pass unmodified
 

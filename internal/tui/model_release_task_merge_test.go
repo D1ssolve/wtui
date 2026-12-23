@@ -136,6 +136,57 @@ func TestUpdate_ReleaseTaskMergePlanReady_OpensConfirmWithRows(t *testing.T) {
 	}
 }
 
+func TestUpdate_ReleaseConfirm_ListsServicesSkippedByTaskOverride(t *testing.T) {
+	skipped := []task.ReleaseOverrideSkip{{TaskID: "ZA-1", Service: "billing", Into: "hotfix/x", ThenInto: "release/3.5.0"}}
+	for _, tc := range []struct {
+		name string
+		open func(*testing.T, *mockManager) Model
+	}{
+		{"release cut from merged tasks", func(t *testing.T, mgr *mockManager) Model {
+			mgr.releasePreview = task.ReleasePreview{Rows: []task.ReleasePreviewRow{{ServiceName: "api", Version: "1.2.3"}}}
+			m := sendWindowSize(newTestModel(t, mgr), 120, 40)
+			updated, _ := m.Update(modal.SubmitCreateReleaseMsg{Title: "August release", TaskIDs: []string{"ZA-1"}, Versions: map[string]string{"api": "1.2.3"}, Skipped: skipped})
+			return updated.(Model)
+		}},
+		{"task MRs merged during prepare", func(t *testing.T, mgr *mockManager) Model {
+			mgr.releasePreview = taskMergeTestPreview()
+			m, _ := submitTaskMergeRelease(t, sendWindowSize(newTestModel(t, mgr), 120, 40))
+			plan := taskMergeReadyPlan()
+			plan.Skipped = skipped
+			updated, _ := m.Update(ReleaseTaskMergePlanReadyMsg{Generation: m.releaseTaskMerge.generation, Plan: plan})
+			return updated.(Model)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mgr := &mockManager{createReleaseResult: domain.Release{ID: "rel-1"}}
+			m := tc.open(t, mgr)
+			dlg, ok := m.modal.(*modal.ReleaseExecuteConfirmDialog)
+			if !ok {
+				t.Fatalf("modal = %T, want ReleaseExecuteConfirmDialog", m.modal)
+			}
+			view := strings.Join(strings.Fields(stripANSIForModel(dlg.View())), "")
+			for _, name := range []string{"billing", "hotfix/x", "release/3.5.0"} {
+				if !strings.Contains(view, name) {
+					t.Fatalf("confirm lacks %q of the skipped service:\n%s", name, stripANSIForModel(dlg.View()))
+				}
+			}
+
+			m, confirm := runModalKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+			updated, cmd := m.Update(confirm)
+			if cmd == nil || updated.(Model).modal != nil {
+				t.Fatalf("confirming with skipped services did not start the release: msg=%T", confirm)
+			}
+			runBatchCommands(cmd())
+			mgr.mu.Lock()
+			calls, versions := mgr.createReleaseCalls, mgr.createReleaseParams.ServiceVersions
+			mgr.mu.Unlock()
+			if calls != 1 || len(versions) != 1 || versions["api"] != "1.2.3" {
+				t.Fatalf("CreateRelease calls=%d versions=%v, want one call with the shipped service only", calls, versions)
+			}
+		})
+	}
+}
+
 func TestUpdate_ReleaseTaskMergePlanReady_StaleGenerationIgnored(t *testing.T) {
 	mgr := &mockManager{releasePreview: taskMergeTestPreview()}
 	m := sendWindowSize(newTestModel(t, mgr), 120, 40)

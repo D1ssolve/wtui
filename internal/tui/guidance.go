@@ -143,6 +143,8 @@ func kindAction(err error, at guidanceContext, condensed bool) string {
 		return "Inspect the release branch history, then reject the release and prepare it again."
 	case errors.Is(err, task.ErrReleaseRetryUnsafe):
 		return "Restore the branches and worktrees named above, or reject the release and prepare it again."
+	case errors.Is(err, task.ErrReleaseTasksAllOverridden):
+		return "In the Tasks panel, press C to close each listed task."
 	case errors.Is(err, task.ErrTaskFlowStep) && at.flow:
 		return "Press W to see which events the current state accepts."
 	case errors.Is(err, task.ErrServiceNotFound):

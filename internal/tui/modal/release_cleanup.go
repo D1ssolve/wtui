@@ -257,6 +257,7 @@ func (m *ReleaseCleanupChecklistModal) body() string {
 
 	var b strings.Builder
 	b.WriteString(renderCleanupOwnership(m.preview, normalStyle, dimStyle))
+	b.WriteString(renderCleanupOverrides(m.preview.Overrides))
 	b.WriteString("\n")
 	if m.selection.DeleteRelease {
 		b.WriteString(dimStyle.Render(releaseDeletionScope(m.preview)))
@@ -329,6 +330,31 @@ func renderCleanupOwnership(preview task.ReleaseCleanupPreview, normalStyle, dim
 			b.WriteString(dimStyle.Render("  Tag: " + valueOrNone(service.Tag)))
 			b.WriteString("\n")
 		}
+	}
+	return b.String()
+}
+
+// renderCleanupOverrides lists the removed tasks' services that task overrides deliver. A kept
+// row means its task directory stays, so it stands out from the delivered ones.
+func renderCleanupOverrides(overrides []task.ReleaseCleanupOverride) string {
+	if len(overrides) == 0 {
+		return ""
+	}
+	headingStyle := lipgloss.NewStyle().Bold(true).Foreground(modalColorNormal)
+	deliveredStyle := lipgloss.NewStyle().Foreground(modalColorDim)
+	keptStyle := lipgloss.NewStyle().Foreground(modalColorWarning)
+
+	var b strings.Builder
+	b.WriteString("\n")
+	b.WriteString(headingStyle.Render("Task overrides"))
+	b.WriteString("\n")
+	for _, override := range overrides {
+		style := deliveredStyle
+		if override.Pending {
+			style = keptStyle
+		}
+		b.WriteString(style.Render("- " + override.String()))
+		b.WriteString("\n")
 	}
 	return b.String()
 }
@@ -460,6 +486,7 @@ func cleanupConfirmView(preview task.ReleaseCleanupPreview, warning, footer stri
 	b.WriteString(warningStyle.Render(warning))
 	b.WriteString("\n\n")
 	b.WriteString(renderCleanupSelection(preview.Selection, normalStyle))
+	b.WriteString(renderCleanupOverrides(preview.Overrides))
 	if cleanupHasRemoteSelection(preview.Selection) {
 		b.WriteString("\n")
 		b.WriteString(normalStyle.Bold(true).Render("Remote branches on " + preview.Remote.String()))

@@ -150,6 +150,7 @@ func (d *AddReleaseTasksDialog) selectContent() string {
 func (d *AddReleaseTasksDialog) planContent() string {
 	titleStyle := lipgloss.NewStyle().Bold(true).Foreground(modalColorBorder)
 	normalStyle := lipgloss.NewStyle().Foreground(modalColorNormal)
+	dimStyle := lipgloss.NewStyle().Foreground(modalColorDim)
 	warnStyle := lipgloss.NewStyle().Foreground(modalColorWarning)
 	dangerStyle := lipgloss.NewStyle().Foreground(modalColorDanger)
 	var b strings.Builder
@@ -174,6 +175,10 @@ func (d *AddReleaseTasksDialog) planContent() string {
 			}
 			b.WriteString("\n")
 		}
+	}
+	for _, skip := range d.plan.Skipped {
+		b.WriteString(dimStyle.Render(skip.TaskID + ": " + skip.String()))
+		b.WriteString("\n")
 	}
 	b.WriteString("\n")
 	if d.plan.Ready() {

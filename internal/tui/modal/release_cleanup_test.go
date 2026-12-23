@@ -252,6 +252,59 @@ func TestReleaseCleanupRemoteConfirmView_ListsExactRemoteGroups(t *testing.T) {
 	}
 }
 
+func TestReleaseCleanup_TaskOverrideRowsRenderInEveryReviewStage(t *testing.T) {
+	selection := task.ReleaseCleanupSelection{RemoveTasks: true, DeleteLocalTaskBranches: true, DeleteRemoteTaskBranches: true}
+	preview := cleanupPreview(selection)
+	preview.Overrides = []task.ReleaseCleanupOverride{
+		{TaskID: "ITPR-804", Service: "billing", Into: "hotfix/x", ThenInto: "release/3.5.0", Pending: true},
+		{TaskID: "ITPR-805", Service: "ledger", Into: "hotfix/y", Pending: true, Blocker: "primary MR is missing"},
+		{TaskID: "ITPR-900", Service: "audit", Into: "hotfix/z"},
+	}
+	names := []string{"ITPR-804", "billing", "release/3.5.0", "ITPR-805", "ledger", "primary MR is missing", "ITPR-900", "audit", "hotfix/z"}
+	for _, tc := range []struct {
+		name  string
+		build func(task.ReleaseCleanupPreview) Modal
+	}{
+		{"checklist", func(p task.ReleaseCleanupPreview) Modal { return NewReleaseCleanupChecklistModal(p) }},
+		{"confirm", func(p task.ReleaseCleanupPreview) Modal { return NewReleaseCleanupConfirmModal(p, 7) }},
+		{"remote confirm", func(p task.ReleaseCleanupPreview) Modal { return NewReleaseCleanupRemoteConfirmModal(p, 7) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			view := stripAnsi(tc.build(preview).View())
+			without := stripAnsi(tc.build(cleanupPreview(selection)).View())
+			for _, name := range names {
+				if !strings.Contains(view, name) {
+					t.Fatalf("override rows lack %q:\n%s", name, view)
+				}
+				if strings.Contains(without, name) {
+					t.Fatalf("view without overrides shows %q:\n%s", name, without)
+				}
+			}
+		})
+	}
+}
+
+func TestReleaseCleanupChecklist_TaskOverrideRowsStayReachableWhenSized(t *testing.T) {
+	preview := cleanupPreview(task.DefaultReleaseCleanupSelection())
+	preview.Overrides = []task.ReleaseCleanupOverride{
+		{TaskID: "ITPR-804", Service: "billing", Into: "hotfix/x", ThenInto: "release/3.5.0", Pending: true},
+		{TaskID: "ITPR-900", Service: "audit", Into: "hotfix/z"},
+	}
+	for _, size := range []struct{ w, h int }{{120, 40}, {80, 24}} {
+		m := NewReleaseCleanupChecklistModal(preview)
+		m.SetTerminalSize(size.w, size.h)
+		assertViewFitsContent(t, m.View(), size.w, size.h)
+		m.Update(sendKey("G"))
+		assertViewFitsContent(t, m.View(), size.w, size.h)
+		bottom := strings.Join(strings.Fields(stripAnsi(m.View())), "")
+		for _, name := range []string{"ITPR-900", "audit", "hotfix/z"} {
+			if !strings.Contains(bottom, name) {
+				t.Fatalf("%dx%d: scrolled checklist lacks %q of the last override row:\n%s", size.w, size.h, name, stripAnsi(m.View()))
+			}
+		}
+	}
+}
+
 func TestReleaseCleanupChecklist_ViewFitsContentSize(t *testing.T) {
 	preview := cleanupPreview(task.DefaultReleaseCleanupSelection(), "api worktree is dirty", "manifest version mismatch across services")
 	for _, size := range []struct{ w, h int }{{80, 24}, {40, 12}} {

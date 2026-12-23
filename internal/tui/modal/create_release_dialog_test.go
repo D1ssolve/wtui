@@ -740,6 +740,12 @@ func TestCreateReleaseDialog_TaskOverrideSkippedServiceGetsNoVersionInput(t *tes
 			if !ok || d.err != "" || !maps.Equal(sub.Versions, tc.submit) {
 				t.Fatalf("submit = %#v err=%q, want versions %v", sub, d.err, tc.submit)
 			}
+			confirm := NewReleaseExecuteConfirmDialog(sub.Title, sub.TaskIDs, sub.Versions, task.ReleasePreview{})
+			confirm.SetSkipped(sub.Skipped)
+			preview := stripAnsi(confirm.View())
+			if !slices.Equal(sub.Skipped, []task.ReleaseOverrideSkip{skip}) || !strings.Contains(preview, skip.Into) || !strings.Contains(preview, skip.ThenInto) {
+				t.Fatalf("confirmation preview lost the override row %#v:\n%s", sub.Skipped, preview)
+			}
 		})
 	}
 }

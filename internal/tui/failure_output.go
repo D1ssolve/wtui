@@ -319,6 +319,25 @@ func (m *Model) reportFailureNext(op string, err error, action string) {
 	m.noteFailure(err, nil)
 }
 
+// reportReleaseTaskAddFailure reports why adding tasks to a release could not be planned. When
+// task overrides deliver every selected service, the error joins them into one line that the
+// viewport clips, so each skipped service gets its own line between the cause and the next step.
+func (m *Model) reportReleaseTaskAddFailure(plan task.ReleaseTaskAddPlan, err error) {
+	const op = "Plan adding tasks to release"
+	if !errors.Is(err, task.ErrReleaseTasksAllOverridden) {
+		m.reportFailure(op, err)
+		return
+	}
+	cause, next := m.failureNext(task.ErrReleaseTasksAllOverridden)
+	m.logger.Error("operation failed", "op", op, "err", err.Error())
+	m.outputPanel.AppendLine(op + " failed: " + cause)
+	for _, skip := range plan.Skipped {
+		m.outputPanel.AppendLine(skip.TaskID + ": " + skip.String())
+	}
+	m.outputPanel.AppendLine("Next: " + next)
+	m.noteFailure(err, nil)
+}
+
 func workflowGuidance(w *domain.WorkflowSummary) string {
 	lines := []string{w.NextAction}
 	for _, s := range w.Services {

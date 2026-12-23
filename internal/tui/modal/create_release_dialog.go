@@ -764,8 +764,9 @@ func (d *CreateReleaseDialog) submitIfValid() tea.Cmd {
 	}
 
 	taskIDs := d.selectedTaskIDs()
+	skipped := slices.Clone(d.skipped)
 	return func() tea.Msg {
-		return SubmitCreateReleaseMsg{Title: strings.TrimSpace(d.title), Description: d.metadataValue("description"), TaskIDs: append([]string(nil), taskIDs...), Versions: versions, TagDescriptions: tagDescriptions}
+		return SubmitCreateReleaseMsg{Title: strings.TrimSpace(d.title), Description: d.metadataValue("description"), TaskIDs: append([]string(nil), taskIDs...), Versions: versions, TagDescriptions: tagDescriptions, Skipped: skipped}
 	}
 }
 
