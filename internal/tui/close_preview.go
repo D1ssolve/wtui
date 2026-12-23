@@ -49,16 +49,12 @@ func (m Model) finishClosePreview(msg ClosePlanReadyMsg) Model {
 		m.outputPanel.AppendLine("Close preview cancelled; press C to retry.")
 		return m
 	}
-	taskID := msg.Plan.TaskID
-	if m.pendingCloseTask != nil {
-		taskID = m.pendingCloseTask.ID
-	}
 	if msg.Err != nil {
 		m.pendingCloseTask = nil
-		m.reportTaskFailure(taskID, "Plan close task", msg.Err)
+		m.reportFailure("Plan close task", msg.Err)
 		return m
 	}
-	m.recordTaskSuccess(taskID, "Plan close task")
+	m.noteSuccess(nil)
 	if msg.Plan.HotfixReview {
 		m.modal = modal.NewHotfixCloseModal(msg.Plan)
 		m.modal.SetTerminalSize(m.width, m.height)

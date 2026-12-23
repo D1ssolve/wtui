@@ -22,6 +22,9 @@ var (
 type OutputPanel struct {
 	viewport viewport.Model
 	lines    []string
+	// tags[i] names the operation that produced lines[i]; 0 means unattributed.
+	tags []uint64
+	tag  uint64
 	// appended counts every AppendLine call; marks stay valid even if lines are ever trimmed.
 	appended int
 	focused  bool
@@ -54,6 +57,7 @@ func (p *OutputPanel) AppendLine(line string) {
 		lipgloss.NewStyle().Foreground(color).Render(symbol+"  ") +
 		lipgloss.NewStyle().Foreground(outColorNormal).Render(line)
 	p.lines = append(p.lines, formatted)
+	p.tags = append(p.tags, p.tag)
 	p.appended++
 	p.rebuildContent()
 	p.viewport.GotoBottom()
@@ -69,16 +73,35 @@ func (p *OutputPanel) Len() int {
 	return p.appended
 }
 
-// TextSince returns the entries appended after mark without styling, cut to their last limit
-// physical lines: one entry may hold several lines. Entries no longer retained are absent.
-func (p *OutputPanel) TextSince(mark, limit int) string {
-	retainedFrom := p.appended - len(p.lines)
-	lines := p.lines[min(len(p.lines), max(0, mark-retainedFrom)):]
-	text := plainText(lines[max(0, len(lines)-limit):])
+// SetTag attributes the lines appended from now on to operation tag (0: unattributed).
+func (p *OutputPanel) SetTag(tag uint64) { p.tag = tag }
+
+// Retag attributes every entry appended since mark to operation tag.
+func (p *OutputPanel) Retag(mark int, tag uint64) {
+	for i := p.index(mark); i < len(p.tags); i++ {
+		p.tags[i] = tag
+	}
+}
+
+// TextOf returns the entries appended since mark by operation tag, plus unattributed ones,
+// without styling and cut to their last limit physical lines: one entry may hold several.
+func (p *OutputPanel) TextOf(tag uint64, mark, limit int) string {
+	var own []string
+	for i := p.index(mark); i < len(p.lines); i++ {
+		if p.tags[i] == tag || p.tags[i] == 0 {
+			own = append(own, p.lines[i])
+		}
+	}
+	text := plainText(own[max(0, len(own)-limit):])
 	if physical := strings.Split(text, "\n"); len(physical) > limit {
 		text = strings.Join(physical[len(physical)-limit:], "\n")
 	}
 	return text
+}
+
+// index converts a mark to a position in the retained entries.
+func (p *OutputPanel) index(mark int) int {
+	return min(len(p.lines), max(0, mark-(p.appended-len(p.lines))))
 }
 
 func plainText(lines []string) string {

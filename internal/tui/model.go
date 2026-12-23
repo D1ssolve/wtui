@@ -80,11 +80,16 @@ type Model struct {
 	taskWorkflow           *domain.WorkflowSummary
 	taskWorkflowTaskID     string
 	releaseWorkflow        *domain.WorkflowSummary
-	// taskFailures holds each task's latest failure for E; outputMark is the output position
-	// where the output of the next failure starts (see update and markFailureEnd).
+	// taskFailures holds each task's latest failure for E. The operation registry (see update and
+	// attribute) names the operation of the message being handled and of the running foreground
+	// operation; outputMark is the end of the last failure or finished operation.
 	taskFailures              map[string]taskFailure
 	failureSeq                uint64
 	outputMark                int
+	opTags                    uint64
+	foreground                taskOp
+	attributed                taskOp
+	startingOp                *taskOp
 	waitRefresh               waitRefresh
 	mergeInspectionGeneration uint64
 	mergeInspection           *mergeInspectionRequest
@@ -270,17 +275,25 @@ func (m Model) Init() tea.Cmd {
 	)
 }
 
-// update attributes output to operations for failure snapshots: a foreground operation's output
-// starts where the message that started it was handled and ends where it finished.
+// update runs every message through the operation registry: the message is attributed to its
+// operation (attribute), the lines it prints carry that operation's tag, failures and successes
+// it reports are recorded for that operation's task, and a foreground operation it starts gets
+// its own registry entry.
 func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 	start, running, generation := m.outputPanel.Len(), m.opRunning, m.operationGeneration
+	outer := m.attributed
+	m.attributed = m.attribute(msg)
+	m.outputPanel.SetTag(m.attributed.tag)
 	m, cmd := m.handle(msg)
 	switch {
-	case m.opRunning && m.operationGeneration != generation:
-		m.outputMark = start
+	case m.opRunning && (!running || m.operationGeneration != generation):
+		m.startForeground(start)
 	case running && !m.opRunning:
 		m.outputMark = m.outputPanel.Len()
 	}
+	m.startingOp = nil
+	m.attributed = outer
+	m.outputPanel.SetTag(outer.tag)
 	return m, cmd
 }
 
@@ -586,11 +599,11 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 			m.outputPanel.AppendLine("Task " + msg.TaskID + " workflow after cancellation request: " + msg.Err.Error())
 			m.reportNext(msg.Err)
 		case msg.Err != nil:
-			m.reportTaskFailure(msg.TaskID, "Task "+msg.TaskID+" workflow", msg.Err)
+			m.reportFailure("Task "+msg.TaskID+" workflow", msg.Err)
 		case msg.Outcome == gitflow.OutcomeRejected:
 			m.outputPanel.AppendLine("Task " + msg.TaskID + " workflow rejected.")
 		default:
-			m.recordTaskSuccess(msg.TaskID, "Task "+msg.TaskID+" workflow")
+			m.noteSuccess(nil)
 			m.outputPanel.AppendLine("Task " + msg.TaskID + " workflow updated.")
 		}
 		if selected := m.tasksPanel.SelectedTask(); selected != nil && selected.ID == msg.TaskID {
@@ -950,7 +963,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		m.opRunning = true
 		m.operationGeneration++
 		m.outputPanel.AppendLine("Opening " + url + "...")
-		return m, tea.Batch(openURLCmd(url, "Open issue of "+msg.TaskID, m.operationGeneration), m.spinner.Tick)
+		return m, tea.Batch(openURLCmd(url, msg.TaskID, "Open issue of "+msg.TaskID, m.operationGeneration), m.spinner.Tick)
 
 	case modal.RunPaletteItemMsg:
 		return m.runPaletteAction(msg.ID)
@@ -1401,6 +1414,9 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		m.pendingMerge = nil
 		m.opRunning = true
 		m.operationGeneration++
+		if msg.TaskID != "" {
+			m.beginTaskOp(msg.TaskID, "Merge task MRs", msg.ServiceName)
+		}
 		if msg.ServiceName != "" {
 			m.outputPanel.AppendLine("Merging ready MR for service " + msg.ServiceName + "...")
 			if msg.Number > 0 {
@@ -1644,7 +1660,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		if msg.Generation != m.taskWorkflowGeneration || selected == nil || selected.ID != msg.TaskID {
 			return m, nil
 		}
-		m.recordTaskSuccess(msg.TaskID, loadServicesOp(msg.TaskID))
+		m.noteSuccess(nil)
 		m.servicesPanel.SetServices(msg.TaskID, msg.Services)
 		m.recalculateDimensions()
 		return m, nil
@@ -1722,11 +1738,11 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 				Blocker:    "Could not load task workflow; see OUTPUT for details",
 				NextAction: "check task configuration and repository access, then press r to retry",
 			})
-			m.reportTaskFailure(msg.TaskID, loadTaskWorkflowOp, msg.Err, slog.String("task_id", msg.TaskID))
+			m.reportFailure(loadTaskWorkflowOp, msg.Err, slog.String("task_id", msg.TaskID))
 			m.recalculateDimensions()
 			return m, nil
 		}
-		m.recordTaskSuccess(msg.TaskID, loadTaskWorkflowOp)
+		m.noteSuccess(nil)
 		m.setServicesWorkflow(msg.TaskID, &msg.Workflow)
 		m.recalculateDimensions()
 		return m, nil
@@ -1739,10 +1755,10 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		m.mergeInspection = nil
 		m.opRunning = false
 		if msg.Err != nil {
-			m.reportTaskFailure(msg.TaskID, "Inspect task MRs", msg.Err)
+			m.reportFailure("Inspect task MRs", msg.Err)
 			return m, nil
 		}
-		m.recordTaskSuccess(msg.TaskID, "Inspect task MRs")
+		m.noteSuccess(nil)
 		inspected := msg.Inspection.Services
 		if request.serviceName != "" {
 			inspected = nil
@@ -1752,7 +1768,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 				}
 			}
 			if len(inspected) == 0 {
-				m.reportTaskFailure(msg.TaskID, "Inspect service MR", task.ErrServiceNotFound)
+				m.reportFailure("Inspect service MR", task.ErrServiceNotFound)
 				return m, nil
 			}
 		}
@@ -1897,13 +1913,13 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		m.taskCleanupRequest = nil
 		m.opRunning = false
 		if msg.Err != nil {
-			m.reportTaskFailure(msg.TaskID, "Plan task cleanup for "+msg.TaskID, msg.Err)
+			m.reportFailure("Plan task cleanup for "+msg.TaskID, msg.Err)
 			if m.cleanupQueueActive() {
 				return m.stopCleanupQueue("")
 			}
 			return m, nil
 		}
-		m.recordTaskSuccess(msg.TaskID, "Plan task cleanup for "+msg.TaskID)
+		m.noteSuccess(nil)
 		preview := msg.Plan.Preview()
 		if preview.TaskID == "" || preview.TaskID != msg.TaskID {
 			if m.cleanupQueueActive() {
@@ -1951,16 +1967,14 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		}
 		if msg.Err != nil {
 			if !m.taskCleanupForced && !m.taskCleanupRemoteSelected && m.failedTaskCleanupPlan != nil {
-				start := m.failureStart()
 				m.reportFailureNext("Task cleanup for "+msg.TaskID, msg.Err, forceCleanupNext)
-				m.recordTaskFailure(msg.TaskID, "Task cleanup for "+msg.TaskID, msg.Err, start)
 				m.modal = modal.NewCleanupForceConfirmModal(msg.TaskID, false, msg.Generation)
 				m.modal.SetTerminalSize(m.width, m.height)
 				return m, nil
 			}
-			m.reportTaskFailure(msg.TaskID, "Task cleanup for "+msg.TaskID, msg.Err)
+			m.reportFailure("Task cleanup for "+msg.TaskID, msg.Err)
 		} else {
-			m.recordTaskSuccess(msg.TaskID, "Task cleanup for "+msg.TaskID)
+			m.noteSuccess(nil)
 			m.failedTaskCleanupPlan = nil
 			m.taskCleanupForced = false
 			m.taskCleanupRemoteSelected = false
@@ -2050,7 +2064,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 			m.modal = modal.NewValidationErrorModal(msg.Validation, m.width, m.height)
 			return m, nil
 		}
-		m.recordTaskSuccess(msg.TaskID, "Validate task "+msg.TaskID)
+		m.noteSuccess(nil)
 		if m.pendingSyncTask != nil {
 			pending := *m.pendingSyncTask
 			m.pendingSyncTask = nil
@@ -2090,18 +2104,14 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		m.finishOpProgress(msg.Err)
 		closeTask := m.resolveCloseTask(msg.Result.TaskID)
 		m.modal = modal.NewCloseTaskSummaryModal(closeTask, msg.Result, m.width, m.height)
-		closeTaskID := msg.Result.TaskID
-		if closeTaskID == "" && m.pendingCloseTask != nil {
-			closeTaskID = m.pendingCloseTask.ID
-		}
 		// A close that continued past errors returns no error, only failed steps; waiting is neither outcome.
 		switch stepErr := closeStepFailure(msg.Result); {
 		case msg.Err != nil:
-			m.reportTaskFailure(closeTaskID, "Close task", msg.Err)
+			m.reportFailure("Close task", msg.Err)
 		case stepErr != nil:
-			m.reportTaskFailure(closeTaskID, "Close task", stepErr)
+			m.reportFailure("Close task", stepErr)
 		case msg.Result.Success && !msg.DryRun:
-			m.recordTaskSuccess(closeTaskID, "Close task")
+			m.noteSuccess(nil)
 		}
 		m.pendingCloseTask = nil
 		return m, tea.Batch(loadTasksCmd(m.mgr, m.operationGeneration), m.maybeLoadServicesCmd())
@@ -2133,10 +2143,10 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		if msg.Err != nil {
-			m.reportTaskFailure(msg.TaskID, "List tags", msg.Err)
+			m.reportFailure("List tags", msg.Err)
 			return m, nil
 		}
-		m.recordTaskSuccess(msg.TaskID, "List tags")
+		m.noteSuccess(nil)
 		m.modal = modal.NewTagBrowserModal(msg.Tags, m.width, m.height)
 		return m, nil
 
@@ -2148,15 +2158,14 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		if msg.Op == "create_missing_mrs" {
 			op := "Create missing MR/PRs for " + msg.TaskID
 			if msg.Err != nil {
-				m.reportTaskFailure(msg.TaskID, op, msg.Err)
+				m.reportFailure(op, msg.Err)
 				return m, nil
 			}
 			result, ok := msg.Data.(task.TaskMRCreateResult)
 			if !ok {
-				m.reportTaskFailure(msg.TaskID, op, errors.New("invalid result"))
+				m.reportFailure(op, errors.New("invalid result"))
 				return m, nil
 			}
-			start := m.failureStart()
 			var created, existing, failed int
 			var serviceErrs []serviceFailure
 			var confirmItems []modal.MRCreateConfirmItem
@@ -2188,19 +2197,17 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 				m.modal.SetTerminalSize(m.width, m.height)
 			}
 			m.reportServiceNext(serviceErrs, "")
-			if err := serviceFailuresError(serviceErrs); err != nil {
-				m.recordTaskFailure(msg.TaskID, op, err, start)
-			} else {
-				m.recordTaskSuccess(msg.TaskID, op)
+			if len(serviceErrs) == 0 && len(confirmItems) == 0 {
+				m.noteSuccess(nil)
 			}
 			return m, nil
 		}
 		forgeOp := "Forge " + msg.Op + " for " + msg.ServiceName
 		if msg.Err != nil {
-			m.reportTaskFailure(msg.TaskID, forgeOp, msg.Err)
+			m.reportFailure(forgeOp, msg.Err)
 			return m, nil
 		}
-		m.recordTaskSuccess(msg.TaskID, forgeOp)
+		m.noteSuccess(nil)
 		if msg.Op == "list_issues" {
 			if issues, ok := msg.Data.([]forge.IssueInfo); ok {
 				m.modal = modal.NewIssueList(msg.ServiceName, issues, m.width, m.height)
@@ -2212,7 +2219,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		if msg.Op == "pipeline_status" && msg.Provider == forge.ForgeProviderGitLab {
 			statuses, ok := msg.Data.([]forge.PipelineStatus)
 			if !ok {
-				m.reportTaskFailure(msg.TaskID, forgeOp, errors.New("invalid result"))
+				m.reportFailure(forgeOp, errors.New("invalid result"))
 				return m, nil
 			}
 			var pipeline forge.PipelineStatus
@@ -2248,9 +2255,9 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		}
 		m.opRunning = false
 		if op := "Open lazygit for " + msg.ServiceName; msg.Err != nil {
-			m.reportTaskFailure(msg.TaskID, op, msg.Err)
+			m.reportFailure(op, msg.Err)
 		} else {
-			m.recordTaskSuccess(msg.TaskID, op)
+			m.noteSuccess(nil)
 			m.outputPanel.AppendLine(op + " done.")
 		}
 
@@ -2278,12 +2285,12 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 				}
 			}
 
-			m.reportTaskFailure(msg.TaskID, msg.Op, msg.Err)
+			m.reportFailure(msg.Op, msg.Err)
 
 			m.pendingInitParams = nil
 			m.pendingAddParams = nil
 		} else {
-			m.recordTaskSuccess(msg.TaskID, msg.Op)
+			m.noteSuccess(nil)
 			m.outputPanel.AppendLine(msg.Op + " done.")
 			if m.pendingInitParams != nil {
 				m.selectTaskOnLoad = m.pendingInitParams.TaskID
@@ -2296,7 +2303,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		return m, tea.Batch(loadTasksCmd(m.mgr, m.operationGeneration), m.maybeLoadServicesCmd())
 
 	case LoadFailedMsg:
-		m.reportTaskFailure(msg.TaskID, msg.Op, msg.Err)
+		m.reportFailure(msg.Op, msg.Err)
 		return m, nil
 
 	case ConvertHotfixDoneMsg:
@@ -2309,6 +2316,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		if msg.Err != nil {
 			m.reportFailure(op, msg.Err)
 		} else {
+			m.noteSuccess(nil)
 			m.selectTaskOnLoad = msg.TargetTaskID
 			m.outputPanel.AppendLine(op + " done.")
 		}
@@ -2319,7 +2327,6 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.opRunning = false
-		start := m.failureStart()
 		m.outputPanel.AppendLine(msg.Op + " partially done.")
 		for _, line := range partialFailureLines(msg.Result) {
 			m.outputPanel.AppendLine(line)
@@ -2336,7 +2343,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 				}
 			}
 		}
-		m.reportPartialFailure(msg.Result, msg.Op, msg.Err, start)
+		m.reportServiceNext(partialServiceFailures(msg.Result, msg.Err), "")
 		if m.pendingInitParams != nil {
 			m.selectTaskOnLoad = m.pendingInitParams.TaskID
 		}
@@ -2349,7 +2356,6 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.opRunning = false
-		start := m.failureStart()
 		m.outputPanel.AppendLine(msg.Op + " partially done.")
 		for _, line := range partialFailureLines(msg.Result) {
 			m.outputPanel.AppendLine(line)
@@ -2366,14 +2372,10 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 				}
 			}
 		}
-		m.reportPartialFailure(msg.Result, msg.Op, msg.Err, start)
+		m.reportServiceNext(partialServiceFailures(msg.Result, msg.Err), "")
 		m.pendingInitParams = nil
 		m.pendingAddParams = nil
 		return m, tea.Batch(loadTasksCmd(m.mgr, m.operationGeneration), m.maybeLoadServicesCmd())
-
-	case channelDrainedMsg:
-
-		return m, nil
 
 	case spinner.TickMsg:
 		if m.opRunning {

@@ -21,7 +21,7 @@ func taskIssueURL(cfg *config.Config, taskID string, issue *domain.Issue) string
 	return ""
 }
 
-func openURLCmd(url, op string, generation uint64) tea.Cmd {
+func openURLCmd(url, taskID, op string, generation uint64) tea.Cmd {
 	return func() tea.Msg {
 		var c *exec.Cmd
 		switch runtime.GOOS {
@@ -32,6 +32,6 @@ func openURLCmd(url, op string, generation uint64) tea.Cmd {
 		default:
 			c = exec.Command("xdg-open", url)
 		}
-		return execProcessDoneMsg(op, c.Run(), generation)
+		return CommandDoneMsg{Generation: generation, Err: c.Run(), Op: op, TaskID: taskID}
 	}
 }

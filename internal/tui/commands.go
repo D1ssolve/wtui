@@ -78,12 +78,12 @@ type LazygitDoneMsg struct {
 	Err          error
 }
 
-type channelDrainedMsg struct{}
-
 type LoadFailedMsg struct {
 	Err    error
 	Op     string
 	TaskID string
+	// Generation is the task-selection generation of a task read; a superseded read is stale.
+	Generation uint64
 }
 
 func loadTasksCmd(mgr task.Manager, generation uint64) tea.Cmd {
@@ -108,7 +108,7 @@ func loadServicesCmd(mgr task.Manager, taskID string, generation, opGeneration u
 			if errors.Is(err, task.ErrTaskNotFound) {
 				return ServicesLoadedMsg{TaskID: taskID, Generation: generation, Services: nil}
 			}
-			return LoadFailedMsg{Err: err, Op: loadServicesOp(taskID), TaskID: taskID}
+			return LoadFailedMsg{Err: err, Op: loadServicesOp(taskID), TaskID: taskID, Generation: generation}
 		}
 		return ServicesLoadedMsg{TaskID: taskID, Generation: generation, Services: services}
 	}
@@ -718,21 +718,21 @@ func forgeOpCmd(mgr task.Manager, op string, taskID string, serviceName string, 
 		case "pipeline_status":
 			p, ok := params.(forgePipelineStatusParams)
 			if !ok {
-				return ForgeResultMsg{Generation: generation, ServiceName: serviceName, Op: op, Err: errors.New("invalid params for pipeline_status")}
+				return ForgeResultMsg{Generation: generation, TaskID: taskID, ServiceName: serviceName, Op: op, Err: errors.New("invalid params for pipeline_status")}
 			}
 			result, err := mgr.ForgePipelineStatus(ctx, taskID, serviceName, p.Branch)
-			return ForgeResultMsg{Generation: generation, ServiceName: serviceName, Op: op, Provider: p.Provider, Data: result, Err: err}
+			return ForgeResultMsg{Generation: generation, TaskID: taskID, ServiceName: serviceName, Op: op, Provider: p.Provider, Data: result, Err: err}
 
 		case "list_issues":
 			p, ok := params.(forge.ListIssuesParams)
 			if !ok {
-				return ForgeResultMsg{Generation: generation, ServiceName: serviceName, Op: op, Err: errors.New("invalid params for list_issues")}
+				return ForgeResultMsg{Generation: generation, TaskID: taskID, ServiceName: serviceName, Op: op, Err: errors.New("invalid params for list_issues")}
 			}
 			result, err := mgr.ForgeListIssues(ctx, taskID, serviceName, p)
-			return ForgeResultMsg{Generation: generation, ServiceName: serviceName, Op: op, Data: result, Err: err}
+			return ForgeResultMsg{Generation: generation, TaskID: taskID, ServiceName: serviceName, Op: op, Data: result, Err: err}
 
 		default:
-			return ForgeResultMsg{Generation: generation, ServiceName: serviceName, Op: op, Err: errors.New("unsupported forge operation: " + op)}
+			return ForgeResultMsg{Generation: generation, TaskID: taskID, ServiceName: serviceName, Op: op, Err: errors.New("unsupported forge operation: " + op)}
 		}
 	}
 }
@@ -780,16 +780,6 @@ func readStatusOrDone[T any](statusCh <-chan string, doneCh <-chan T) tea.Cmd {
 	}
 
 	return next()
-}
-
-func readNextLine(ch <-chan string) tea.Cmd {
-	return func() tea.Msg {
-		line, ok := <-ch
-		if !ok {
-			return channelDrainedMsg{}
-		}
-		return OutputLineMsg{Line: line, Next: readNextLine(ch)}
-	}
 }
 
 func shellExecCommand(command, dir string) *exec.Cmd {

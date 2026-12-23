@@ -106,16 +106,19 @@ func TestFailureRequest_InterleavedTaskFailuresKeepTheirOwnSnapshots(t *testing.
 	}
 }
 
-func TestReportTaskFailure_EvictsTheOldestBeyondTheBound(t *testing.T) {
+func TestFailureRequest_KeepsTheLatestFailuresOf32Tasks(t *testing.T) {
 	m := taskFailureModel(t, nil)
-	for i := range maxTaskFailures + 1 {
-		m.reportTaskFailure(fmt.Sprintf("T-%d", i), "Sync task", errors.New("x"))
+	fail := func(id, op string) {
+		m = feed(m, CommandDoneMsg{Generation: m.operationGeneration, TaskID: id, Op: op, Err: errors.New("x")})
 	}
-	m.reportTaskFailure("T-1", "Push task", errors.New("y"))
-	if len(m.taskFailures) != maxTaskFailures {
-		t.Fatalf("failures = %d, want %d", len(m.taskFailures), maxTaskFailures)
+	for i := range 33 {
+		fail(fmt.Sprintf("T-%d", i), "Sync task")
 	}
-	for id, want := range map[string]bool{"T-0": false, "T-1": true, "T-2": true, fmt.Sprintf("T-%d", maxTaskFailures): true} {
+	fail("T-1", "Push task")
+	if len(m.taskFailures) != 32 {
+		t.Fatalf("failures = %d, want 32", len(m.taskFailures))
+	}
+	for id, want := range map[string]bool{"T-0": false, "T-1": true, "T-2": true, "T-32": true} {
 		if _, ok := m.taskFailures[id]; ok != want {
 			t.Errorf("%s stored = %t, want %t", id, ok, want)
 		}

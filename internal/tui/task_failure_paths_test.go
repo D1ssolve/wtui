@@ -100,7 +100,7 @@ func TestFailureRequest_EveryTaskPathReplacesTheOldFailure(t *testing.T) {
 			return feed(m, TagListMsg{Generation: m.operationGeneration, TaskID: "A", Err: newErr})
 		}},
 		{"load services", loadServicesOp("A"), func(m Model) Model {
-			return feed(m, LoadFailedMsg{TaskID: "A", Op: loadServicesOp("A"), Err: newErr})
+			return feed(m, LoadFailedMsg{TaskID: "A", Op: loadServicesOp("A"), Generation: m.taskWorkflowGeneration, Err: newErr})
 		}},
 		{"partial init", "Init task A", func(m Model) Model {
 			return feed(m, PartialInitDoneMsg{Generation: m.operationGeneration, Op: "Init task A", Err: errors.New("partial"),

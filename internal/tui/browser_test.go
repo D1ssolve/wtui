@@ -46,7 +46,7 @@ func TestOpenURLCmd_PassesURLToSystemOpener(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("WTUI_TEST_URL_RECORD", record)
 
-	done := openURLCmd("https://jira.example/browse/APP-1", "Open issue of APP-1", 7)().(CommandDoneMsg)
+	done := openURLCmd("https://jira.example/browse/APP-1", "APP-1", "Open issue of APP-1", 7)().(CommandDoneMsg)
 
 	if done.Err != nil || done.Generation != 7 || done.Op != "Open issue of APP-1" {
 		t.Fatalf("done = %#v", done)

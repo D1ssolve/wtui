@@ -1381,7 +1381,7 @@ func runStatusDone(t *testing.T, cmd tea.Cmd) CommandDoneMsg {
 	return done
 }
 
-func TestSyncTaskCmd_ClosesChannelAndReaderDrains(t *testing.T) {
+func TestSyncTaskCmd_DeliversResult(t *testing.T) {
 	mgr := &cmdManager{}
 	done := runStatusDone(t, syncTaskCmd(mgr, "IN-1", task.SyncStrategyRebase, 7))
 	if done.Err != nil || done.Op != "Sync task IN-1" {
@@ -1392,7 +1392,7 @@ func TestSyncTaskCmd_ClosesChannelAndReaderDrains(t *testing.T) {
 	}
 }
 
-func TestSyncTaskCmd_ErrorPathStillClosesChannel(t *testing.T) {
+func TestSyncTaskCmd_ErrorPathDeliversResult(t *testing.T) {
 	mgr := &cmdManager{}
 	mgr.syncTaskErr = errors.New("sync failed")
 	done := runStatusDone(t, syncTaskCmd(mgr, "IN-1", task.SyncStrategyMerge, 7))
@@ -1401,7 +1401,7 @@ func TestSyncTaskCmd_ErrorPathStillClosesChannel(t *testing.T) {
 	}
 }
 
-func TestSyncServiceCmd_ClosesChannelAndReaderDrains(t *testing.T) {
+func TestSyncServiceCmd_DeliversResult(t *testing.T) {
 	mgr := &cmdManager{}
 	done := runStatusDone(t, syncServiceCmd(mgr, "IN-1", "api", task.SyncStrategyMerge, 7))
 	if done.Err != nil || done.Op != "Sync service api" {
@@ -1409,7 +1409,7 @@ func TestSyncServiceCmd_ClosesChannelAndReaderDrains(t *testing.T) {
 	}
 }
 
-func TestSyncServiceCmd_ErrorPathStillClosesChannel(t *testing.T) {
+func TestSyncServiceCmd_ErrorPathDeliversResult(t *testing.T) {
 	mgr := &cmdManager{}
 	mgr.syncServiceErr = errors.New("sync failed")
 	done := runStatusDone(t, syncServiceCmd(mgr, "IN-1", "api", task.SyncStrategyMerge, 7))
@@ -1418,7 +1418,7 @@ func TestSyncServiceCmd_ErrorPathStillClosesChannel(t *testing.T) {
 	}
 }
 
-func TestPushTaskCmd_ClosesChannelAndReaderDrains(t *testing.T) {
+func TestPushTaskCmd_DeliversResult(t *testing.T) {
 	mgr := &cmdManager{}
 	done := runStatusDone(t, pushTaskCmd(mgr, "IN-1", 7))
 	if done.Err != nil || done.Op != "Push task IN-1" {
@@ -1429,7 +1429,7 @@ func TestPushTaskCmd_ClosesChannelAndReaderDrains(t *testing.T) {
 	}
 }
 
-func TestPushTaskCmd_ErrorPathStillClosesChannel(t *testing.T) {
+func TestPushTaskCmd_ErrorPathDeliversResult(t *testing.T) {
 	mgr := &cmdManager{}
 	mgr.pushTaskErr = errors.New("push failed")
 	done := runStatusDone(t, pushTaskCmd(mgr, "IN-1", 7))
