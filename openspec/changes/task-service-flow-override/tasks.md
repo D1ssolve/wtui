@@ -45,12 +45,12 @@
 
 ## 6. tui: `w` service flow dialog and override display
 
-- [ ] 6.1 Add the `w` action in the Services scope; verify the help overlay lists it
-- [ ] 6.2 Add the service flow dialog with prefill, filtered suggestions, `tab`, `up/down`, `ctrl+n`, `enter`, `ctrl+r`, `esc` and the default hint; verify the dialog tests
-- [ ] 6.3 Wire Set/Clear through a `Cmd`/`Msg` pair with success lines and task-scoped failure reporting that keeps the dialog open; verify the error-path test
-- [ ] 6.4 Use `TaskFlow` in the task `E` request with a global fallback; verify the `FailureRequest` test carries the task flow description
-- [ ] 6.5 Render the `then:` line in close confirm, `Task overrides:` in the `W` overlay and follow-up rows in the services panel at 80 columns; verify the `CloseConfirm` and `FlowOverlay` tests
-- [ ] 6.6 Run the real-binary PTY QA on a disposable fixture with fake `glab`, then `GOOS=windows GOARCH=amd64 go build ./...`; verify the captured screens and recorded glab calls
+- [x] 6.1 Add the `w` action in the Services scope; verify the help overlay lists it
+- [x] 6.2 Add the service flow dialog with prefill, filtered suggestions, `tab`, `up/down`, `ctrl+n`, `enter`, `ctrl+r`, `esc` and the default hint; verify the dialog tests
+- [x] 6.3 Wire Set/Clear through a `Cmd`/`Msg` pair with success lines and task-scoped failure reporting that keeps the dialog open; verify the error-path test
+- [x] 6.4 Use `TaskFlow` in the task `E` request with a global fallback; verify the `FailureRequest` test carries the task flow description
+- [x] 6.5 Render the `then:` line in close confirm, `Task overrides:` in the `W` overlay and follow-up rows in the services panel at 80 columns; verify the `CloseConfirm` and `FlowOverlay` tests
+- [x] 6.6 Run the real-binary PTY QA on a disposable fixture with fake `glab`, then `GOOS=windows GOARCH=amd64 go build ./...`; verify the captured screens and recorded glab calls
 
 ## 7. tui/ai: `E` explains the latest failure with the current task state
 

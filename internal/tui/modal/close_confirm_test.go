@@ -1,6 +1,7 @@
 package modal
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,6 +45,32 @@ func TestCloseTaskConfirmModal_ViewShowsPlanDetails(t *testing.T) {
 	} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("view missing %q: %s", want, view)
+		}
+	}
+}
+
+func TestCloseConfirm_FollowUp_ShowsThenLineUnderItsServiceOnly(t *testing.T) {
+	review := func(name, target string, followUp *task.FollowUpPlan) task.ServiceClosePlan {
+		return task.ServiceClosePlan{ServiceName: name, SourceBranch: "feature/T-1", TargetBranches: []string{target}, CloseStrategy: gitflow.CloseStrategyReviewRequest, FollowUp: followUp}
+	}
+	plan := task.ClosePlan{TaskID: "T-1", BranchType: gitflow.BranchTypeFeature, Services: []task.ServiceClosePlan{
+		review("svc-a", "develop", nil),
+		review("svc-b", "hotfix/x", &task.FollowUpPlan{Source: "hotfix/x", Target: "release/3.5.0"}),
+		review("svc-c", "develop", nil),
+	}}
+	m := NewCloseTaskConfirmModal(domain.Task{ID: "T-1", Phase: "feature"}, plan, 120, 40)
+
+	lines := strings.Split(stripAnsi(m.View()), "\n")
+	row := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, "svc-b | ") })
+	if row < 0 || !strings.Contains(lines[row+1], "then: hotfix/x -> release/3.5.0") {
+		t.Fatalf("the follow-up must sit under the svc-b row:\n%s", strings.Join(lines, "\n"))
+	}
+	if count := strings.Count(strings.Join(lines, "\n"), "then: "); count != 1 {
+		t.Fatalf("then lines = %d, want one for the only service with a follow-up", count)
+	}
+	for _, size := range [][2]int{{80, 24}, {120, 40}} {
+		if framed := stripAnsi(OverlayView(m.View(), size[0], size[1])); !strings.Contains(framed, "then: hotfix/x -> release/3.5.0") {
+			t.Fatalf("%dx%d: the framed preview must keep the follow-up on one line:\n%s", size[0], size[1], framed)
 		}
 	}
 }

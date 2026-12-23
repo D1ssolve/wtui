@@ -25,6 +25,7 @@ type serviceItem struct {
 	service       domain.Service
 	forgeProvider forge.ForgeProvider
 	wfStatus      string
+	wfDetail      string
 	opActive      bool
 	progress      ServiceProgress
 }
@@ -71,8 +72,20 @@ func renderServiceCard(si serviceItem, selected bool, width int) string {
 	line := fmt.Sprintf("%s  ▣  %s   %s", rail,
 		lipgloss.NewStyle().Bold(true).Foreground(nameColor).Render(svc.Name),
 		lipgloss.NewStyle().Foreground(stateColor).Render(icon+" "+state))
+	var second []string
+	progress := serviceProgress(si)
 	if si.wfStatus != "" {
-		line += "   " + workflowBadge(si.wfStatus)
+		// The status is never cut: when this line cannot hold it whole, the next one takes it.
+		// One cell stays free here for the ellipsis of the branch that is cut after it.
+		if needed := serviceWorkflowWidth(si); lipgloss.Width(line)+len(cardGap)+needed < contentWidth {
+			line += cardGap + renderServiceWorkflow(si, needed)
+		} else {
+			room := contentWidth - len(cardIndent)
+			if progress != "" {
+				room -= len(cardGap) + lipgloss.Width(progress)
+			}
+			second = append(second, renderServiceWorkflow(si, room))
+		}
 	}
 	if svc.Branch != "" {
 		line += "   " + lipgloss.NewStyle().Foreground(uitheme.Primary).Render("⎇ "+svc.Branch)
@@ -83,28 +96,22 @@ func renderServiceCard(si serviceItem, selected bool, width int) string {
 			lipgloss.NewStyle().Foreground(uitheme.Danger).Render(fmt.Sprintf("↓%d", svc.Behind)))
 	}
 	line = ansi.Truncate(line, contentWidth, "…")
-	line2 := "     "
-	if si.opActive && si.progress.State != ProgressPending {
-		marker, markerColor := "●", uitheme.Primary
-		switch si.progress.State {
-		case ProgressDone:
-			marker, markerColor = "✓", uitheme.Success
-		case ProgressFailed:
-			marker, markerColor = "✗", uitheme.Danger
-		case ProgressSkipped:
-			marker, markerColor = "–", uitheme.TextMuted
-		}
-		phase := si.progress.Phase
-		if phase == "" {
-			phase = "running"
-		}
-		line2 += lipgloss.NewStyle().Foreground(markerColor).Render(marker+" "+phase) + "   "
+	if progress != "" {
+		second = append(second, progress)
 	}
 	path := svc.RepoPath
 	if path == "" {
 		path = svc.WorktreePath
 	}
-	line2 = ansi.Truncate(line2+"Path: "+path, contentWidth, "…")
+	line2 := cardIndent + strings.Join(second, cardGap)
+	// The path is the first thing to go: a remainder too short to tell paths apart shows nothing.
+	switch room := contentWidth - lipgloss.Width(line2); {
+	case len(second) == 0:
+		line2 += ansi.Truncate("Path: "+path, room, "…")
+	case room >= len(cardGap)+minCardPath:
+		line2 += cardGap + ansi.Truncate("Path: "+path, room-len(cardGap), "…")
+	}
+	line2 = ansi.Truncate(line2, contentWidth, "…")
 	style := uitheme.GlassBorder(uitheme.GlassHighlight).
 		Width(contentWidth + 2).
 		Foreground(svcColorDim)
@@ -112,6 +119,58 @@ func renderServiceCard(si serviceItem, selected bool, width int) string {
 		style = style.BorderTopForeground(panelColorPrimary).BorderLeftForeground(panelColorPrimary)
 	}
 	return style.Render(line + "\n" + line2)
+}
+
+const (
+	cardIndent = "     "
+	cardGap    = "   "
+	// Below this many cells a shortened detail no longer names its first branch.
+	minWorkflowDetail = 8
+	minCardPath       = 16
+)
+
+func serviceProgress(si serviceItem) string {
+	if !si.opActive || si.progress.State == ProgressPending {
+		return ""
+	}
+	marker, markerColor := "●", uitheme.Primary
+	switch si.progress.State {
+	case ProgressDone:
+		marker, markerColor = "✓", uitheme.Success
+	case ProgressFailed:
+		marker, markerColor = "✗", uitheme.Danger
+	case ProgressSkipped:
+		marker, markerColor = "–", uitheme.TextMuted
+	}
+	phase := si.progress.Phase
+	if phase == "" {
+		phase = "running"
+	}
+	return lipgloss.NewStyle().Foreground(markerColor).Render(marker + " " + phase)
+}
+
+func serviceWorkflowWidth(si serviceItem) int {
+	width := lipgloss.Width(workflowBadge(si.wfStatus))
+	if si.wfDetail != "" {
+		width += 1 + lipgloss.Width(si.wfDetail)
+	}
+	return width
+}
+
+func renderServiceWorkflow(si serviceItem, width int) string {
+	badge := workflowBadge(si.wfStatus)
+	room := width - lipgloss.Width(badge) - 1
+	if si.wfDetail == "" || room < minWorkflowDetail {
+		return badge
+	}
+	return badge + " " + lipgloss.NewStyle().Foreground(uitheme.Primary).Render(ansi.Truncate(si.wfDetail, room, "…"))
+}
+
+// followUpStatus matches the rows the task layer reports for a service's second review leg
+// ("follow-up needed", "waiting for follow-up MR !7"). Their detail is shown on the card; every
+// other detail stays in the workflow strip.
+func followUpStatus(status string) bool {
+	return strings.Contains(status, "follow-up")
 }
 
 func workflowBadge(status string) string {
@@ -159,6 +218,10 @@ func NewServicesPanel(width, height int) ServicesPanel {
 }
 
 func (p *ServicesPanel) SetServices(taskID string, services []domain.Service) {
+	if taskID != p.taskID {
+		// Another task starts at its first service.
+		p.list.SetItems(nil)
+	}
 	p.taskID = taskID
 	p.services = services
 	p.refreshItems()
@@ -196,6 +259,7 @@ func (p *ServicesPanel) SetOperationProgress(op *OperationProgress) {
 }
 
 func (p *ServicesPanel) refreshItems() {
+	previous, _ := p.list.SelectedItem().(serviceItem)
 	wfByName := make(map[string]domain.ServiceWorkflow)
 	if p.workflow != nil {
 		for _, sw := range p.workflow.Services {
@@ -211,6 +275,9 @@ func (p *ServicesPanel) refreshItems() {
 		}
 		if sw, ok := wfByName[s.Name]; ok {
 			item.wfStatus = sw.Status
+			if followUpStatus(sw.Status) {
+				item.wfDetail = sw.Detail
+			}
 		}
 		if p.progress != nil && p.progress.TaskID == p.taskID {
 			item.opActive = true
@@ -220,6 +287,17 @@ func (p *ServicesPanel) refreshItems() {
 	}
 	p.list.SetItems(items)
 	p.list.Select(0)
+	// Refreshing the rows of one task keeps the cursor on its service. A filtered list is rebuilt
+	// by its filter, so there the cursor still starts at the top.
+	if p.list.FilterState() != list.Unfiltered {
+		return
+	}
+	for i, s := range p.services {
+		if s.Name == previous.service.Name {
+			p.list.Select(i)
+			return
+		}
+	}
 }
 
 func detectServiceProvider(service domain.Service, cfg *config.ForgeConfig) forge.ForgeProvider {
@@ -346,6 +424,14 @@ func (p ServicesPanel) Update(msg tea.Msg) (ServicesPanel, tea.Cmd) {
 			}
 			tid := p.taskID
 			return p, func() tea.Msg { return ValidateTaskMsg{TaskID: tid} }
+
+		case "w":
+			svc := p.SelectedService()
+			if svc == nil {
+				return p, nil
+			}
+			open := OpenServiceFlowDialogMsg{TaskID: p.taskID, ServiceName: svc.Name, BranchName: svc.Branch}
+			return p, func() tea.Msg { return open }
 
 		case "m":
 			svc := p.SelectedService()

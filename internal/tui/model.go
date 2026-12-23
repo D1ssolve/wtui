@@ -79,7 +79,9 @@ type Model struct {
 	taskWorkflowPending    bool
 	taskWorkflow           *domain.WorkflowSummary
 	taskWorkflowTaskID     string
-	releaseWorkflow        *domain.WorkflowSummary
+	// taskFlow is the layered flow read with taskWorkflow; use selectedTaskFlow.
+	taskFlow        *gitflow.ResolvedGitFlow
+	releaseWorkflow *domain.WorkflowSummary
 	// taskFailures holds each task's latest failure for E. The operation registry (see update and
 	// attribute) names the operation of the message being handled and of the running foreground
 	// operation; outputMark is the end of the last failure or finished operation.
@@ -901,6 +903,19 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 			removeServiceCmd(m.mgr, msg.TaskID, msg.ServiceName, msg.RemoveBranch, m.operationGeneration),
 			m.spinner.Tick,
 		)
+
+	case panels.OpenServiceFlowDialogMsg:
+		return m.openServiceFlowDialog(msg)
+
+	case ServiceBranchesLoadedMsg:
+		m.showServiceFlowBranches(msg)
+		return m, nil
+
+	case modal.SubmitServiceFlowOverrideMsg:
+		return m.startServiceFlowOverride(msg)
+
+	case ServiceFlowOverrideDoneMsg:
+		return m.finishServiceFlowOverride(msg)
 
 	case modal.SubmitSyncStrategyMsg:
 		m.modal = nil
@@ -1739,6 +1754,11 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.taskWorkflowPending = false
+		m.taskFlow = msg.Flow
+		if msg.FlowErr != nil {
+			m.logger.Warn("task flow unavailable; E and W use the configured workflow",
+				slog.String("task_id", msg.TaskID), slog.String("err", msg.FlowErr.Error()))
+		}
 		if msg.Err != nil {
 			m.setServicesWorkflow(msg.TaskID, &domain.WorkflowSummary{
 				Blocker:    "Could not load task workflow; see OUTPUT for details",
@@ -3069,12 +3089,14 @@ func releaseCleanupMutatingMessage(msg tea.Msg) bool {
 		panels.StashServiceMsg,
 		panels.OpenStashDialogMsg,
 		panels.OpenRemoveServiceDialogMsg,
+		panels.OpenServiceFlowDialogMsg,
 		panels.ShellExecMsg,
 		panels.OpenCreateReleaseDialogMsg,
 		modal.SubmitInitMsg,
 		modal.SubmitAddMsg,
 		modal.SubmitConvertHotfixMsg,
 		modal.SubmitRemoveServiceMsg,
+		modal.SubmitServiceFlowOverrideMsg,
 		modal.SubmitSyncStrategyMsg,
 		modal.SubmitSyncServiceStrategyMsg,
 		modal.SubmitRemoteBranchStrategyMsg,
@@ -3209,10 +3231,16 @@ func (m *Model) setSelectedReleaseWorkflow() {
 }
 
 func (m *Model) loadTaskSelectionCmd(taskID string) tea.Cmd {
-	m.taskWorkflowGeneration++
-	m.taskWorkflowPending = true
 	m.setServicesWorkflow("", nil)
 	m.servicesPanel.SetServices("", nil)
+	return m.reloadTaskSelectionCmd(taskID)
+}
+
+// reloadTaskSelectionCmd reads the selected task again and supersedes its earlier reads. The
+// rows stay on screen until the new ones arrive, so the services cursor keeps its place.
+func (m *Model) reloadTaskSelectionCmd(taskID string) tea.Cmd {
+	m.taskWorkflowGeneration++
+	m.taskWorkflowPending = true
 	return tea.Batch(
 		loadServicesCmd(m.mgr, taskID, m.taskWorkflowGeneration, m.operationGeneration),
 		loadTaskWorkflowCmd(m.mgr, taskID, m.taskWorkflowGeneration),
@@ -3305,9 +3333,7 @@ func (m Model) resolveCloseTask(taskID string) domain.Task {
 // otherwise the recent output, where wtui reports every failed operation.
 func (m Model) failureRequest() (string, ai.FailureRequest) {
 	request := ai.FailureRequest{Output: m.outputPanel.RecentText(40)}
-	if m.flow != nil {
-		request.Workflow = logutil.RedactURLUserinfo(m.flow.Describe())
-	}
+	flow := m.flow
 	subject := "the last operation"
 	if r := m.releasesPanel.SelectedRelease(); r != nil && m.focus == FocusReleases {
 		summary := task.ReleaseWorkflow(*r, m.flow)
@@ -3318,6 +3344,9 @@ func (m Model) failureRequest() (string, ai.FailureRequest) {
 			request.Error = logutil.RedactURLUserinfo(strings.TrimSpace(r.Error.Message + "\n" + r.Error.Cause))
 		}
 	} else if t := m.tasksPanel.SelectedTask(); t != nil {
+		if taskFlow := m.selectedTaskFlow(); taskFlow != nil {
+			flow = taskFlow
+		}
 		subject = "task " + t.ID
 		request.Operation = logutil.RedactURLUserinfo(subject)
 		if f, ok := m.taskFailures[t.ID]; ok {
@@ -3331,7 +3360,19 @@ func (m Model) failureRequest() (string, ai.FailureRequest) {
 			}
 		}
 	}
+	if flow != nil {
+		request.Workflow = logutil.RedactURLUserinfo(flow.Describe())
+	}
 	return subject, request
+}
+
+// selectedTaskFlow is the selected task's layered flow. It is nil while the task's workflow loads
+// and when the flow could not be read; callers then use the configured flow.
+func (m Model) selectedTaskFlow() *gitflow.ResolvedGitFlow {
+	if t := m.tasksPanel.SelectedTask(); t != nil && t.ID == m.taskWorkflowTaskID {
+		return m.taskFlow
+	}
+	return nil
 }
 
 // flowPosition locates the selected task's type and, on Releases, the selected release's state.
@@ -3342,6 +3383,9 @@ func (m Model) flowPosition() modal.FlowPosition {
 		if m.taskWorkflow != nil && m.taskWorkflow.Gated {
 			pos.TaskState = string(m.taskWorkflow.Current)
 		}
+		if m.servicesPanel.TaskID() == t.ID {
+			pos.TaskFlow, pos.TaskServices = m.selectedTaskFlow(), m.servicesPanel.Services()
+		}
 	}
 	if r := m.releasesPanel.SelectedRelease(); r != nil && m.focus == FocusReleases {
 		pos.ReleaseState = string(task.ReleaseWorkflow(*r, m.flow).Current)
@@ -3350,6 +3394,130 @@ func (m Model) flowPosition() modal.FlowPosition {
 		}
 	}
 	return pos
+}
+
+func serviceFlowOp(service string, clear bool) string {
+	if clear {
+		return "Clear flow override for " + service
+	}
+	return "Set flow override for " + service
+}
+
+func openServiceFlowOp(service string) string { return "Open flow override for " + service }
+
+// openServiceFlowDialog shows the dialog at once: the saved override is a local read, and the
+// remote branches it suggests arrive from a command.
+func (m Model) openServiceFlowDialog(msg panels.OpenServiceFlowDialogMsg) (Model, tea.Cmd) {
+	overrides, err := m.mgr.ServiceFlowOverrides(context.Background(), msg.TaskID)
+	if err != nil {
+		m.reportFailure(openServiceFlowOp(msg.ServiceName), err)
+		return m, nil
+	}
+	var defaultTargets []string
+	if m.flow != nil {
+		defaultTargets = m.flow.RuleFor(msg.ServiceName, gitflow.DetectBranchType(msg.BranchName, m.flow)).ReviewTargets
+	}
+	m.modal = modal.NewServiceFlowOverrideDialog(msg.TaskID, msg.ServiceName, overrides[msg.ServiceName], defaultTargets)
+	m.modal.SetTerminalSize(m.width, m.height)
+	return m, loadServiceBranchesCmd(m.mgr, msg.TaskID, msg.ServiceName)
+}
+
+func (m Model) serviceFlowDialog(taskID, service string) *modal.ServiceFlowOverrideDialog {
+	dialog, ok := m.modal.(*modal.ServiceFlowOverrideDialog)
+	if !ok {
+		return nil
+	}
+	if dialogTask, dialogService := dialog.Target(); dialogTask != taskID || dialogService != service {
+		return nil
+	}
+	return dialog
+}
+
+func (m *Model) showServiceFlowBranches(msg ServiceBranchesLoadedMsg) {
+	dialog := m.serviceFlowDialog(msg.TaskID, msg.ServiceName)
+	if dialog == nil {
+		return
+	}
+	if msg.Err != nil {
+		m.logger.Warn("remote branches unavailable for flow suggestions",
+			slog.String("task_id", msg.TaskID), slog.String("service", msg.ServiceName), slog.String("err", msg.Err.Error()))
+		dialog.SetBranchesUnavailable(logutil.RedactURLUserinfo(failureCause(msg.Err)))
+		return
+	}
+	dialog.SetBranches(msg.Branches)
+}
+
+func (m Model) startServiceFlowOverride(msg modal.SubmitServiceFlowOverrideMsg) (Model, tea.Cmd) {
+	dialog := m.serviceFlowDialog(msg.TaskID, msg.ServiceName)
+	if dialog == nil {
+		return m, nil
+	}
+	dialog.SetSaving()
+	m.opRunning = true
+	m.operationGeneration++
+	m.beginTaskOp(msg.TaskID, serviceFlowOp(msg.ServiceName, msg.Clear), msg.ServiceName)
+	progress := "Saving flow override for "
+	if msg.Clear {
+		progress = "Clearing flow override for "
+	}
+	m.outputPanel.AppendLine(progress + msg.ServiceName + "...")
+	return m, tea.Batch(serviceFlowOverrideCmd(m.mgr, msg, m.operationGeneration), m.spinner.Tick)
+}
+
+// finishServiceFlowOverride reports the saved override only after the manager accepted it; a
+// rejected one leaves the dialog open with its values and the reason.
+func (m Model) finishServiceFlowOverride(msg ServiceFlowOverrideDoneMsg) (Model, tea.Cmd) {
+	if msg.Generation != m.operationGeneration {
+		return m, nil
+	}
+	m.opRunning = false
+	dialog := m.serviceFlowDialog(msg.TaskID, msg.ServiceName)
+	if msg.Err != nil {
+		cause, fix := m.reportServiceFlowFailure(serviceFlowOp(msg.ServiceName, msg.Cleared), msg.Err)
+		if dialog != nil {
+			dialog.ShowFailure(logutil.RedactURLUserinfo(cause), fix)
+		}
+		return m, nil
+	}
+	if dialog != nil {
+		m.modal = nil
+	}
+	m.noteSuccess(nil)
+	line := "Flow override cleared for " + msg.ServiceName
+	if !msg.Cleared {
+		line = "Flow override for " + msg.ServiceName + ": MR into " + msg.Override.Into
+		if msg.Override.ThenInto != "" {
+			line += ", then " + msg.Override.ThenInto
+		}
+	}
+	m.outputPanel.AppendLine(line)
+	if selected := m.tasksPanel.SelectedTask(); selected != nil && selected.ID == msg.TaskID {
+		return m, m.reloadTaskSelectionCmd(msg.TaskID)
+	}
+	return m, nil
+}
+
+// reportServiceFlowFailure reports a rejected override and returns its cause and next step for
+// the dialog. Rules the dialog can satisfy name the field to change instead of the generic step.
+func (m *Model) reportServiceFlowFailure(op string, err error) (cause, fix string) {
+	switch {
+	case errors.Is(err, task.ErrRemoteBranchNotFound):
+		fix = "Choose a branch that exists on the remote."
+	case errors.Is(err, task.ErrServiceFlowOverrideTaskBranch):
+		fix = "Choose a branch that does not belong to this task."
+	case errors.Is(err, gitflow.ErrTaskOverrideSameTarget):
+		fix = "Change Then merge into so it differs from MR into."
+	case errors.Is(err, gitflow.ErrTaskOverrideRemovesSource):
+		fix = "Leave Then merge into empty to save without a follow-up."
+	case errors.Is(err, gitflow.ErrTaskOverrideMultiTarget), errors.Is(err, gitflow.ErrTaskOverrideMachine):
+		fix = "Keep the task type's flow for this service."
+	default:
+		cause, fix = m.failureNext(err)
+		m.reportFailure(op, err)
+		return cause, fix
+	}
+	m.reportFailureNext(op, err, fix)
+	return failureCause(err), fix
 }
 
 func (m Model) newSystemInfoModal() modal.Modal {

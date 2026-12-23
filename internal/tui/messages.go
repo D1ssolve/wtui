@@ -3,6 +3,7 @@ package tui
 import (
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/forge"
+	"github.com/D1ssolve/wtui/internal/gitflow"
 	"github.com/D1ssolve/wtui/internal/task"
 	"github.com/D1ssolve/wtui/internal/tui/modal"
 )
@@ -108,6 +109,9 @@ type TaskWorkflowLoadedMsg struct {
 	Generation uint64
 	Workflow   domain.WorkflowSummary
 	Err        error
+	// Flow is the task's layered flow, read with the summary; nil when FlowErr reports why it is missing.
+	Flow    *gitflow.ResolvedGitFlow
+	FlowErr error
 }
 
 type ReleaseCleanupPlanReadyMsg struct {

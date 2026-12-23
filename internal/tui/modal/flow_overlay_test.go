@@ -1,13 +1,95 @@
 package modal
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/gitflow"
 )
+
+func taskOverrideBlock(view string) []string {
+	lines := strings.Split(view, "\n")
+	start := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, "Task overrides:") })
+	if start < 0 {
+		return nil
+	}
+	var block []string
+	for _, line := range lines[start+1:] {
+		if strings.TrimSpace(line) == "" {
+			break
+		}
+		block = append(block, strings.TrimSpace(line))
+	}
+	return block
+}
+
+func TestFlowOverlay_TaskOverrides_ListTheTaskRuleOfEachOverriddenService(t *testing.T) {
+	plain, err := gitflow.Resolve(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withGlobalRule, err := gitflow.ParseWorkflowYAML("workflow: {extends: git-flow, services: {svc-b: {task_types: {hotfix: {close: [{review: {into: [production]}}]}}}}}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	override := map[string]gitflow.TaskServiceOverride{"svc-b": {Into: "hotfix/x", ThenInto: "release/3.5.0"}}
+	services := []domain.Service{{Name: "svc-a", Branch: "feature/T-1"}, {Name: "svc-b", Branch: "feature/T-1"}}
+
+	tests := []struct {
+		name      string
+		flow      *gitflow.ResolvedGitFlow
+		overrides map[string]gitflow.TaskServiceOverride
+		services  []domain.Service
+		want      []string
+	}{
+		{name: "overridden service", flow: plain, overrides: override, services: services, want: []string{"svc-b"}},
+		{name: "global rule of another branch type is not repeated", flow: withGlobalRule, overrides: override, services: services, want: []string{"svc-b"}},
+		{name: "two overridden services keep the panel order", flow: plain, overrides: map[string]gitflow.TaskServiceOverride{"svc-a": {Into: "hotfix/y"}, "svc-b": override["svc-b"]}, services: services, want: []string{"svc-a", "svc-b"}},
+		{name: "task without overrides", flow: plain, services: services},
+		{name: "overridden service no longer in the task", flow: plain, overrides: override, services: services[:1]},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			types := make(map[string]gitflow.BranchType, len(tt.overrides))
+			for service := range tt.overrides {
+				types[service] = gitflow.BranchTypeFeature
+			}
+			layered, err := tt.flow.WithTaskOverrides(tt.overrides, types)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want []string
+			for _, service := range tt.want {
+				i := slices.Index(layered.ServicesForType(gitflow.BranchTypeFeature), service)
+				want = append(want, layered.ServiceRuleDescriptions(gitflow.BranchTypeFeature)[i])
+			}
+
+			o := NewFlowOverlay(tt.flow, FlowPosition{TaskType: "feature", TaskFlow: layered, TaskServices: tt.services})
+			if got := taskOverrideBlock(stripAnsi(o.View())); !slices.Equal(got, want) {
+				t.Fatalf("task overrides = %q, want %q\n%s", got, want, stripAnsi(o.View()))
+			}
+			o.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+			if strings.Contains(stripAnsi(o.View()), "Task overrides:") {
+				t.Fatal("a preset tab must not show the selected task's overrides")
+			}
+		})
+	}
+}
+
+func TestFlowOverlay_TaskOverrides_WithoutTaskFlowShowNothing(t *testing.T) {
+	flow, err := gitflow.Resolve(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := NewFlowOverlay(flow, FlowPosition{TaskType: "feature", TaskServices: []domain.Service{{Name: "svc-b", Branch: "feature/T-1"}}})
+	if strings.Contains(stripAnsi(o.View()), "Task overrides:") {
+		t.Fatal("without the task's flow there is nothing to list")
+	}
+}
 
 func TestFlowOverlay_MarksPositionAndListsTransitions(t *testing.T) {
 	flow, err := gitflow.Resolve(nil)
