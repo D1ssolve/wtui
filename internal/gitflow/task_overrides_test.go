@@ -1,0 +1,178 @@
+package gitflow
+
+import (
+	"encoding/json"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const overrideService = "mxagreementservice"
+
+func overrideFlow(t *testing.T, extra string) *ResolvedGitFlow {
+	t.Helper()
+	f, err := resolveYAML(t, "workflow:\n  extends: git-flow\n"+extra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func TestWithTaskOverrides_Valid_ReplacesOnlyReviewStage(t *testing.T) {
+	const global = `  services:
+    mxagreementservice:
+      task_types:
+        feature:
+          from: production
+          close: [{review: {into: staging}}, {tag: {on: staging}}]
+          mr: {draft: true, labels: [urgent]}
+        hotfix: {from: maintenance}
+    api:
+      task_types:
+        feature: {from: stable}
+`
+	for _, tc := range []struct {
+		name, extra string
+		input, want TaskServiceOverride
+	}{
+		{"feature override with follow-up", "", TaskServiceOverride{"hotfix/x", "release/3.5.0"}, TaskServiceOverride{"hotfix/x", "release/3.5.0"}},
+		{"single merge becomes review", `  task_types:
+    feature: {from: integration, shared: true, requires_clean: false, close: [{merge: {into: integration, merge: rebase, via_active_release: true}}]}
+`, TaskServiceOverride{" production ", " integration "}, TaskServiceOverride{"master", "develop"}},
+		{"tag cherry_pick and pipeline", `  task_types:
+    feature:
+      from: integration
+      close: [{review: {into: integration, merge: squash}}, {tag: {on: production}}, {cherry_pick: {into: open_releases}}, pipeline]
+`, TaskServiceOverride{" fix ", " "}, TaskServiceOverride{"fix", ""}},
+		{"global and task override", global, TaskServiceOverride{"integration", "production"}, TaskServiceOverride{"develop", "master"}},
+		{"prepend review before pipeline", `  task_types:
+    feature: {from: integration, close: [pipeline]}
+`, TaskServiceOverride{"release", ""}, TaskServiceOverride{"release", ""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, before := overrideFlow(t, tc.extra), overrideFlow(t, tc.extra)
+			const bt = BranchTypeFeature
+			layer, err := f.WithTaskOverrides(map[string]TaskServiceOverride{overrideService: tc.input}, map[string]BranchType{overrideService: bt})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(f, before) {
+				t.Fatal("compilation mutated the original flow")
+			}
+			if got, ok := layer.TaskOverride(overrideService); !ok || got != tc.want {
+				t.Fatalf("TaskOverride = %+v, %v; want %+v", got, ok, tc.want)
+			}
+			if _, ok := layer.TaskOverride("api"); ok {
+				t.Error("reported task override for unrelated service")
+			}
+			base, got := before.RuleFor(overrideService, bt), layer.RuleFor(overrideService, bt)
+			t.Logf("targets=%v follow-up=%q strategy=%s mr=%+v", got.ReviewTargets, got.FollowUpInto, got.CloseStrategy, got.MR)
+			targets := []string{tc.want.Into}
+			review := Step{Kind: StepReview, Into: targets, Merge: base.MergeStrategy}
+			if got.CloseStrategy != CloseStrategyReviewRequest || got.ViaActiveRelease || got.MergeStrategy != base.MergeStrategy ||
+				!slices.Equal(got.ReviewTargets, targets) || !slices.Equal(got.MergeTargets, targets) ||
+				got.FollowUpInto != tc.want.ThenInto || len(got.Close) == 0 || !reflect.DeepEqual(got.Close[0], review) {
+				t.Fatalf("incorrect review: %+v", got)
+			}
+			post := base.Close
+			if base.CloseStrategy != CloseStrategyNone {
+				post = post[1:]
+			}
+			if !reflect.DeepEqual(got.Close[1:], post) || got.TagOnClose != base.TagOnClose || got.TagSource != base.TagSource ||
+				got.CherryPickToOpenReleases != base.CherryPickToOpenReleases || got.TriggerPipelineOnClose != base.TriggerPipelineOnClose ||
+				!reflect.DeepEqual(got.MR, base.MR) || got.BaseBranch != base.BaseBranch || got.Shared != base.Shared ||
+				got.RequiresClean != base.RequiresClean || !slices.Equal(got.Prefixes, base.Prefixes) {
+				t.Fatalf("lost inherited policy: %+v, base %+v", got, base)
+			}
+			lines := strings.Join(layer.ServiceRuleDescriptions(bt), "\n")
+			if tc.want.ThenInto != "" && !strings.HasSuffix(lines, "; then: "+tc.want.ThenInto) ||
+				tc.want.ThenInto == "" && strings.Contains(lines, "; then:") {
+				t.Errorf("unexpected follow-up description: %s", lines)
+			}
+			for _, other := range []string{"api", "web", overrideService} {
+				for typ := range before.BranchTypes {
+					if (other != overrideService || typ != bt) && !reflect.DeepEqual(layer.RuleFor(other, typ), before.RuleFor(other, typ)) {
+						t.Errorf("changed unrelated rule %s/%s", other, typ)
+					}
+				}
+			}
+			got.Close[0].Into[0] = "changed"
+			got.Close[0].Kind = StepMerge
+			delete(layer.serviceRules["api"], bt)
+			delete(layer.serviceRules, overrideService)
+			if !reflect.DeepEqual(f, before) {
+				t.Fatal("mutating layered rules changed original flow")
+			}
+		})
+	}
+}
+
+func TestWithTaskOverrides_Empty_ReturnsOriginal(t *testing.T) {
+	f := overrideFlow(t, "")
+	if got, err := f.WithTaskOverrides(nil, nil); err != nil || got != f {
+		t.Fatalf("got %p, %v; want %p, nil", got, err, f)
+	}
+}
+
+func TestWithTaskOverrides_Invalid_ReportsServiceAndReason(t *testing.T) {
+	for _, tc := range []struct {
+		name, service, into, then string
+		bt                        BranchType
+		reason                    string
+	}{
+		{"empty service", "", "x", "", "feature", "service"},
+		{"blank service", "  ", "x", "", "feature", "service"},
+		{"empty into", overrideService, "", "", "feature", "into"},
+		{"blank into", overrideService, " \t", "x", "feature", "into"},
+		{"then_into equals into", overrideService, "x", "x", "feature", "then_into"},
+		{"alias collision", overrideService, " master ", " production ", "feature", "then_into"},
+		{"missing type", overrideService, "x", "", "", "type"},
+		{"unknown type", overrideService, "x", "", "nope", "type"},
+		{"reserved release", overrideService, "x", "", "release", "release"},
+		{"multi-target review", overrideService, "x", "", "multi", "multi-target"},
+		{"machine base", overrideService, "x", "", "machine", "machine"},
+		{"remove_source_branch with follow-up", overrideService, "x", "y", "remove", "remove_source_branch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := overrideFlow(t, `  task_types:
+    multi: {prefixes: [multi/], from: production, close: [{review: {into: [production, integration]}}]}
+    remove: {prefixes: [remove/], from: integration, close: [{review: {into: integration}}], mr: {remove_source_branch: true}}
+`)
+			f.BranchTypes["machine"] = BranchTypeRule{Machine: &Machine{}}
+			types := map[string]BranchType{}
+			if tc.bt != "" {
+				types[tc.service] = tc.bt
+			}
+			_, err := f.WithTaskOverrides(map[string]TaskServiceOverride{tc.service: {tc.into, tc.then}}, types)
+			prefix := "task override " + tc.service + ": "
+			if err == nil || !strings.HasPrefix(err.Error(), prefix) || !strings.Contains(strings.TrimPrefix(err.Error(), prefix), tc.reason) {
+				t.Fatalf("got %v, want %q and %q", err, prefix, tc.reason)
+			}
+			t.Log(err)
+		})
+	}
+}
+
+func TestTaskOverride_RuleJSON_PreservesLegacyBytes(t *testing.T) {
+	// Checkpoint identities hash the ordered bytes, not just the decoded fields.
+	const legacy = `{"Prefixes":null,"BaseBranch":"","MergeTargets":null,"ReviewTargets":["hotfix/x"],"CloseStrategy":"review_request","MergeStrategy":"","RequiresClean":false,"TagOnClose":false,"TagSource":"","TriggerPipelineOnClose":false,"Shared":false,"ViaActiveRelease":false,"CherryPickToOpenReleases":false,"Close":null}`
+	for _, tc := range []struct{ name, data, reason string }{
+		{"no follow-up", legacy, ""},
+		{"follow-up", strings.TrimSuffix(legacy, "}") + `,"follow_up_into":"release/3.5.0"}`, "the follow-up review is verified against the source branch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var rule BranchTypeRule
+			if err := json.Unmarshal([]byte(tc.data), &rule); err != nil {
+				t.Fatal(err)
+			}
+			got, err := json.Marshal(rule)
+			if err != nil || string(got) != tc.data {
+				t.Errorf("marshaled rule = %s, error = %v, want %s", got, err, tc.data)
+			}
+			if reason := SourceNeededAfterReview(rule); reason != tc.reason {
+				t.Errorf("source required: %q, want %q", reason, tc.reason)
+			}
+		})
+	}
+}

@@ -88,7 +88,11 @@ func (f *ResolvedGitFlow) ServiceRuleDescriptions(bt BranchType) []string {
 		if mr == "" {
 			mr = "none"
 		}
-		lines = append(lines, fmt.Sprintf("%s: from %s; close: %s; mr: %s", service, rule.BaseBranch, DescribeSteps(rule.Close, ", "), mr))
+		line := fmt.Sprintf("%s: from %s; close: %s; mr: %s", service, rule.BaseBranch, DescribeSteps(rule.Close, ", "), mr)
+		if rule.FollowUpInto != "" {
+			line += "; then: " + rule.FollowUpInto
+		}
+		lines = append(lines, line)
 	}
 	return lines
 }

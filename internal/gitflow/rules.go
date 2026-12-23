@@ -36,6 +36,7 @@ type ResolvedGitFlow struct {
 	AllowMixed        bool
 	BranchTypes       map[BranchType]BranchTypeRule
 	serviceRules      map[string]map[BranchType]BranchTypeRule
+	taskOverridden    map[string]TaskServiceOverride
 	Release           *ReleaseFlow
 }
 
@@ -159,4 +160,6 @@ type BranchTypeRule struct {
 	MR                       MRPolicy `json:",omitzero"`
 	// Machine is the optional task lifecycle compiled from task_types.<name>.machine.
 	Machine *Machine `json:"-"`
+	// set only by a task override; the follow-up review merges the review target into this branch
+	FollowUpInto string `json:"follow_up_into,omitempty"`
 }

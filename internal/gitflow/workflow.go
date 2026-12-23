@@ -433,6 +433,8 @@ func mrPolicy(path string, cfg *config.MRConfig) (MRPolicy, error) {
 // review merges; empty means a forge-side removal on merge is safe for this rule.
 func SourceNeededAfterReview(rule BranchTypeRule) string {
 	switch {
+	case rule.FollowUpInto != "":
+		return "the follow-up review is verified against the source branch"
 	case rule.Shared:
 		return "shared branches are long-lived team branches and are never removed"
 	case rule.CloseStrategy != CloseStrategyReviewRequest:

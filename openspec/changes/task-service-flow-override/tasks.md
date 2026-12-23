@@ -2,11 +2,11 @@
 
 ## 1. gitflow: compile per-task service overrides into a layered flow
 
-- [ ] 1.1 Add `TaskServiceOverride` and `WithTaskOverrides` in `internal/gitflow/task_overrides.go`, returning a copy with a new service-rule map for the task branch type only; verify `f` is deep-equal before and after in a table test
-- [ ] 1.2 Build the effective rule (review into `into` with the inherited merge strategy, re-run `applyCloseSteps`, resolve `production`/`integration` aliases, set `FollowUpInto`); verify the feature, merge-close, tag+cherry-pick and global-override rows pass
-- [ ] 1.3 Add the error rows (empty service or `into`, `then_into == into`, unknown type, multi-target base, machine base, remove-source with follow-up), each prefixed `task override <service>:`; verify them with `go test ./internal/gitflow/ -run TaskOverride`
-- [ ] 1.4 Add `TaskOverride(service)` backed by an unexported `taskOverridden` map; verify it reports a service that also has a global override
-- [ ] 1.5 Add `FollowUpInto` (`omitempty`) to `BranchTypeRule`, make `SourceNeededAfterReview` return a reason when it is set, and append `; then: <target>` in `ServiceRuleDescriptions`; verify with tests and `go build ./... && go vet ./... && go test ./...`
+- [x] 1.1 Add `TaskServiceOverride` and `WithTaskOverrides` in `internal/gitflow/task_overrides.go`, returning a copy with a new service-rule map for the task branch type only; verify `f` is deep-equal before and after in a table test
+- [x] 1.2 Build the effective rule (review into `into` with the inherited merge strategy, re-run `applyCloseSteps`, resolve `production`/`integration` aliases, set `FollowUpInto`); verify the feature, merge-close, tag+cherry-pick and global-override rows pass
+- [x] 1.3 Add the error rows (empty service or `into`, `then_into == into`, unknown type, multi-target base, machine base, remove-source with follow-up), each prefixed `task override <service>:`; verify them with `go test ./internal/gitflow/ -run TaskOverride`
+- [x] 1.4 Add `TaskOverride(service)` backed by an unexported `taskOverridden` map; verify it reports a service that also has a global override
+- [x] 1.5 Add `FollowUpInto` (`omitempty`) to `BranchTypeRule`, make `SourceNeededAfterReview` return a reason when it is set, and append `; then: <target>` in `ServiceRuleDescriptions`; verify with tests and `go build ./... && go vet ./... && go test ./...`
 
 ## 2. task metadata: persist, validate, list, set and clear service overrides
 
