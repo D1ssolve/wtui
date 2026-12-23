@@ -216,7 +216,7 @@ func (m *Model) noteFailure(err error, services []string) {
 		services = op.scope()
 	}
 	if m.taskFailures == nil {
-		m.taskFailures = make(map[string]taskFailure)
+		m.taskFailures = make(map[string]*taskFailure)
 	}
 	if _, ok := m.taskFailures[op.taskID]; !ok && len(m.taskFailures) >= maxTaskFailures {
 		oldest := ""
@@ -228,7 +228,7 @@ func (m *Model) noteFailure(err error, services []string) {
 		delete(m.taskFailures, oldest)
 	}
 	m.failureSeq++
-	m.taskFailures[op.taskID] = taskFailure{
+	m.taskFailures[op.taskID] = &taskFailure{
 		op:       op.name,
 		err:      logutil.RedactURLUserinfo(err.Error()),
 		output:   logutil.RedactURLUserinfo(m.outputPanel.TextOf(op.tag, op.start, taskFailureOutputLines)),
@@ -256,14 +256,18 @@ func (m *Model) noteSuccess(covered []string) {
 		return
 	}
 	f.recovered = true
-	m.taskFailures[op.taskID] = f
 }
 
-// failureRecovered reports whether the task's recorded failure of op, named as failureRequest
-// sends it, is marked recovered now.
-func (m Model) failureRecovered(taskID, op string) bool {
-	f, ok := m.taskFailures[taskID]
-	return ok && f.recovered && logutil.RedactURLUserinfo(f.op) == op
+// Only the update loop reads the bound record. A replacement must not erase
+// a success already observed for this request, or lend it a later success.
+func (m Model) explanationNotice(msg ExplanationMsg) string {
+	if msg.Request.Recovered || msg.failure != nil && msg.failure.recovered {
+		return modal.RecoveredLine(msg.Request.Operation)
+	}
+	if msg.TaskID != "" && m.taskFailures[msg.TaskID] != msg.failure {
+		return modal.SupersededLine(msg.Request.Operation)
+	}
+	return ""
 }
 
 // scope is the services an operation is about: those declared at its start, else the service its

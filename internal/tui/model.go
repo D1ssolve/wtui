@@ -85,7 +85,7 @@ type Model struct {
 	// taskFailures holds each task's latest failure for E. The operation registry (see update and
 	// attribute) names the operation of the message being handled and of the running foreground
 	// operation; outputMark is the end of the last failure or finished operation.
-	taskFailures              map[string]taskFailure
+	taskFailures              map[string]*taskFailure
 	failureSeq                uint64
 	outputMark                int
 	opTags                    uint64
@@ -491,13 +491,13 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 				return m, nil
 			}
 			subject, request := m.failureRequest()
-			taskID := ""
+			explain := ExplanationMsg{Subject: subject, Request: request}
 			if t := m.tasksPanel.SelectedTask(); t != nil && request.Scope == ai.FailureScopeTask {
-				taskID = t.ID
+				explain.TaskID, explain.failure = t.ID, m.taskFailures[t.ID]
 			}
 			m.explaining = true
 			m.outputPanel.AppendLine("Asking AI why " + subject + " failed...")
-			return m, tea.Batch(explainFailureCmd(m.assistant, subject, taskID, request), m.spinner.Tick)
+			return m, tea.Batch(explainFailureCmd(m.assistant, explain), m.spinner.Tick)
 
 		case msg.String() == "J" && m.cfg != nil && m.cfg.Tracker != nil:
 			return m, m.loadTrackerQuery(0)
@@ -654,12 +654,11 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 			m.reportFailure("AI explanation", msg.Err)
 			return m, nil
 		}
-		// The request is a copy taken when E was pressed; a success may have recovered the failure since.
-		msg.Request.Recovered = msg.Request.Recovered || m.failureRecovered(msg.TaskID, msg.Request.Operation)
+		notice := m.explanationNotice(msg)
 		if m.modal != nil {
 			// Never replace an open dialog, such as a close or merge confirmation.
-			if msg.Request.Recovered {
-				m.outputPanel.AppendLine(modal.RecoveredLine(msg.Request.Operation))
+			if notice != "" {
+				m.outputPanel.AppendLine(notice)
 				return m, nil
 			}
 			m.outputPanel.AppendLine("AI: " + msg.Explanation.Cause)
@@ -668,7 +667,11 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		m.modal = modal.NewExplanationModal(msg.Subject, msg.Request, msg.Explanation)
+		if notice != "" {
+			m.modal = modal.NewExplanationNotice(msg.Subject, notice)
+		} else {
+			m.modal = modal.NewExplanationModal(msg.Subject, msg.Request, msg.Explanation)
+		}
 		m.modal.SetTerminalSize(m.width, m.height)
 		return m, nil
 

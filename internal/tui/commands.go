@@ -874,6 +874,7 @@ type ExplanationMsg struct {
 	Subject string
 	// TaskID is the task whose recorded failure the request describes; empty for any other request.
 	TaskID      string
+	failure     *taskFailure // exact record allocated by noteFailure; opaque to the command
 	Request     ai.FailureRequest
 	Explanation ai.Explanation
 	Err         error
@@ -914,10 +915,11 @@ func trackerIssueCmd(mgr task.Manager, key string) tea.Cmd {
 	}
 }
 
-func explainFailureCmd(assistant ai.Assistant, subject, taskID string, request ai.FailureRequest) tea.Cmd {
+func explainFailureCmd(assistant ai.Assistant, msg ExplanationMsg) tea.Cmd {
 	return func() tea.Msg {
-		explanation, err := assistant.Explain(context.Background(), request)
-		return ExplanationMsg{Subject: subject, TaskID: taskID, Request: request, Explanation: explanation, Err: err}
+		reply := msg
+		reply.Explanation, reply.Err = assistant.Explain(context.Background(), msg.Request)
+		return reply
 	}
 }
 

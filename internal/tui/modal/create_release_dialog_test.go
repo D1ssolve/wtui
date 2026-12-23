@@ -730,7 +730,8 @@ func TestCreateReleaseDialog_VersionsLoadForAnotherSelectionIsDropped(t *testing
 	}{
 		{name: "older load of the wider selection arrives last", first: []string{" ", "j", " "}, second: []string{" "}, late: []load{narrow, wide}, taskIDs: []string{"ITPR-804"}, versions: map[string]string{"api": "1.0.0"}},
 		{name: "older load of the narrower selection arrives last", first: []string{" "}, second: []string{"j", " "}, late: []load{wide, narrow}, taskIDs: []string{"ITPR-804", "ITPR-900"}, versions: map[string]string{"api": "1.1.0", "web": "2.0.0"}, skipped: []task.ReleaseOverrideSkip{billing}},
-		{name: "submit before the load of the narrowed selection arrives", first: []string{" ", "j", " "}, early: []load{wide}, second: []string{" "}, late: []load{narrow}, taskIDs: []string{"ITPR-804"}, versions: map[string]string{"api": "1.0.0"}, submitted: map[string]string{"api": "1.1.0"}},
+		{name: "submit before the load of the narrowed selection arrives", first: []string{" ", "j", " "}, early: []load{wide}, second: []string{" "}, taskIDs: []string{"ITPR-804"}, versions: map[string]string{"api": "1.1.0"}},
+		{name: "submit after the load of the narrowed selection arrives", first: []string{" ", "j", " "}, early: []load{wide}, second: []string{" "}, late: []load{narrow}, taskIDs: []string{"ITPR-804"}, versions: map[string]string{"api": "1.0.0"}, submitted: map[string]string{"api": "1.1.0"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := NewCreateReleaseDialog(tasks, 200, 40)
@@ -750,8 +751,10 @@ func TestCreateReleaseDialog_VersionsLoadForAnotherSelectionIsDropped(t *testing
 			d.Update(sendSpecialKey(tea.KeyEsc))
 			press(tc.second)
 			d.Update(sendSpecialKey(tea.KeyEnter))
-			if _, early := d.Update(sendSpecialKey(tea.KeyEnter)); early != nil {
-				t.Fatalf("submitted %#v before the load of the current selection arrived", execCmd(early))
+			if len(tc.early) == 0 {
+				if _, early := d.Update(sendSpecialKey(tea.KeyEnter)); early != nil {
+					t.Fatalf("submitted %#v before the load of the current selection arrived", execCmd(early))
+				}
 			}
 			deliver(tc.late)
 

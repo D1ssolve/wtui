@@ -76,8 +76,8 @@ type CreateReleaseDialog struct {
 	editingDescription bool
 	editingRow         int
 
-	// loadingVersions holds the submit until the load of the current selection is applied;
-	// loadFailed marks that this load failed, so only loading it again can end the wait.
+	// loadedTaskIDs tracks the tasks whose versions and override routes are still available.
+	loadedTaskIDs   []string
 	loadingVersions bool
 	loadFailed      bool
 	pendingVersions map[string]string
@@ -185,6 +185,7 @@ func (d *CreateReleaseDialog) Update(msg tea.Msg) (Modal, tea.Cmd) {
 			return d, nil
 		}
 		d.loadFailed = false
+		d.loadedTaskIDs = slices.Clone(m.TaskIDs)
 		d.skipped = m.Skipped
 		d.rebuildServiceInputs()
 		d.applyVersions(m.Versions)
@@ -260,7 +261,11 @@ func (d *CreateReleaseDialog) updateTaskSelect(keyMsg tea.KeyPressMsg) (Modal, t
 			return d, nil
 		}
 		d.phase = phaseVersionInput
-		// The load for this selection is still to come; until then keep only its own skips.
+		// Narrowing can reuse the retained rows. Drop coverage with the skips
+		// so adding a task back waits for its routes even if services overlap.
+		d.loadedTaskIDs = slices.DeleteFunc(d.loadedTaskIDs, func(id string) bool {
+			return !slices.Contains(taskIDs, id)
+		})
 		d.skipped = slices.DeleteFunc(slices.Clone(d.skipped), func(skip task.ReleaseOverrideSkip) bool {
 			return !slices.Contains(taskIDs, skip.TaskID)
 		})
@@ -268,10 +273,8 @@ func (d *CreateReleaseDialog) updateTaskSelect(keyMsg tea.KeyPressMsg) (Modal, t
 		d.inputCursor = 0
 		d.titleFocused = true
 		d.err = ""
-		// Proposals cached by an earlier load fill the rows, but the submit waits for the load of
-		// this selection: only it knows the versions and override routes of every selected task.
 		d.showProposedVersions()
-		d.loadingVersions, d.loadFailed = true, false
+		d.loadingVersions, d.loadFailed = !slices.Equal(d.loadedTaskIDs, taskIDs), false
 		return d, func() tea.Msg {
 			return RequestReleaseVersionsMsg{TaskIDs: append([]string(nil), taskIDs...)}
 		}

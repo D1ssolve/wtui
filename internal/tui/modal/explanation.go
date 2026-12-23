@@ -15,13 +15,24 @@ var _ Modal = (*ExplanationModal)(nil)
 
 type ExplanationModal struct {
 	subject     string
-	request     ai.FailureRequest
+	notice      string
 	explanation ai.Explanation
 	width       int
 }
 
 func NewExplanationModal(subject string, request ai.FailureRequest, explanation ai.Explanation) *ExplanationModal {
-	return &ExplanationModal{subject: subject, request: request, explanation: explanation}
+	if request.Recovered {
+		return NewExplanationNotice(subject, RecoveredLine(request.Operation))
+	}
+	return &ExplanationModal{subject: subject, explanation: explanation}
+}
+
+func NewExplanationNotice(subject, notice string) *ExplanationModal {
+	return &ExplanationModal{subject: subject, notice: notice}
+}
+
+func SupersededLine(op string) string {
+	return "Superseded: " + op + " is no longer the current failure."
 }
 
 // RecoveredLine is the whole explanation of an operation that has since succeeded. It is derived
@@ -47,8 +58,8 @@ func (m *ExplanationModal) View() string {
 	section := lipgloss.NewStyle().Bold(true).Foreground(modalColorNormal)
 	var b strings.Builder
 	b.WriteString(title.Render("Why it failed: "+m.subject) + "\n\n")
-	if m.request.Recovered {
-		b.WriteString(ansi.Wrap(RecoveredLine(m.request.Operation), wrap, " ") + "\n\n")
+	if m.notice != "" {
+		b.WriteString(ansi.Wrap(m.notice, wrap, " ") + "\n\n")
 		b.WriteString(theme.HintLine("[Esc] close"))
 		return b.String()
 	}
