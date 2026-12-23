@@ -312,6 +312,24 @@ func (m *manager) inspectWorkflowReviewMR(ctx context.Context, svc domain.Servic
 			item.Status = "blocked"
 		}
 	}
+	return m.checkOverrideDeliveryTarget(ctx, svc, item)
+}
+
+// Both a numbered train and an ordinary forge lookup can report a historical
+// merge after the target disappeared. A two-leg route instead proves delivery
+// at its final branch in serviceDelivered, even if the intermediate is gone.
+func (m *manager) checkOverrideDeliveryTarget(ctx context.Context, svc domain.Service, item ServiceMergeInspection) ServiceMergeInspection {
+	o, ok := m.taskOverrides[svc.Name]
+	if !ok || o.ThenInto != "" || item.Status != "merged" {
+		return item
+	}
+	exists, err := m.git.RemoteBranchExists(ctx, svc.RepoPath, o.Into)
+	if err != nil {
+		return failedWorkflowInspection(item, err, "check remote access and refresh")
+	}
+	if !exists {
+		return failedWorkflowInspection(item, fmt.Errorf("%w: %s", ErrRemoteBranchNotFound, o.Into), "restore the review target and refresh")
+	}
 	return item
 }
 

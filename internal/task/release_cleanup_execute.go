@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/D1ssolve/wtui/internal/git"
@@ -45,6 +46,30 @@ func (m *manager) ExecuteReleaseCleanup(ctx context.Context, plan ReleaseCleanup
 	if len(fresh.preview.Blockers) > 0 || fresh.fingerprint != plan.fingerprint || fresh.manifestDigest != plan.manifestDigest {
 		return result, fmt.Errorf("%w: approved plan is stale", ErrReleaseCleanupBlocked)
 	}
+	// Verify every recorded attempt under the task locks, before even the
+	// first sibling worktree is removed. Ancestry may be from a different MR.
+	for taskID, pin := range fresh.trainPins {
+		if !pin.matches(plan.trainPins[taskID]) {
+			return result, fmt.Errorf("%w: task %s train changed; preview cleanup again", ErrReleaseCleanupBlocked, taskID)
+		}
+		if pin.info == nil {
+			continue
+		}
+		scoped, err := m.forTask(ctx, taskID)
+		if err == nil {
+			err = scoped.verifyTaskTrainCleanup(ctx, taskID, pin)
+		}
+		if err != nil {
+			return result, fmt.Errorf("%w: task %s: %w; check the recorded MR before cleanup", ErrReleaseCleanupBlocked, taskID, err)
+		}
+	}
+	for _, step := range plan.steps {
+		if step.kind == cleanupTaskDirectory && plan.trainPins[filepath.Base(step.path)].info != nil {
+			if err := checkTrainDirectory(step.path, plan.steps); err != nil {
+				return result, fmt.Errorf("%w: %w; inspect the task directory before cleanup", ErrReleaseCleanupBlocked, err)
+			}
+		}
+	}
 	for _, step := range plan.steps {
 		if err := ctx.Err(); err != nil {
 			return result, err
@@ -64,6 +89,24 @@ func (m *manager) ExecuteReleaseCleanup(ctx context.Context, plan ReleaseCleanup
 		}
 	}
 	return result, nil
+}
+
+// Train retirement requires an otherwise empty directory, even with force.
+func checkTrainDirectory(root string, steps []releaseCleanupStep) error {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return err
+	}
+	files := generatedTaskFiles(root, filepath.Base(root))
+	trees := append(cleanupStepPaths(steps, cleanupTaskWorktree, root), cleanupStepPaths(steps, cleanupOrphanWorktree, root)...)
+	for _, entry := range entries {
+		path := filepath.Join(root, entry.Name())
+		if entry.Name() == taskTrainFile || slices.Contains(trees, path) || (!entry.IsDir() && slices.Contains(files, path)) {
+			continue
+		}
+		return fmt.Errorf("unexpected entry %s", path)
+	}
+	return nil
 }
 
 // blockUnsupportedRemoteDeletion fails closed before any mutation when the
@@ -134,10 +177,18 @@ func (m *manager) executeReleaseCleanupStep(ctx context.Context, plan ReleaseCle
 		if err := m.ensureNoRegisteredWorktreeBelow(ctx, step.path, plan.steps); err != nil {
 			return err
 		}
+		if err := ensureNoPresentCleanupPaths(plan.steps, cleanupTaskWorktree, step.path); err != nil {
+			return err
+		}
+		pin := plan.trainPins[filepath.Base(step.path)]
+		if _, err := pin.recheck(step.path); err != nil {
+			return fmt.Errorf("%w; preview cleanup again", err)
+		}
 		if err := removeGeneratedTaskFiles(step.path, filepath.Base(step.path)); err != nil {
 			return err
 		}
-		if err := ensureNoPresentCleanupPaths(plan.steps, cleanupTaskWorktree, step.path); err != nil {
+		if pin.info != nil {
+			_, err := removeTaskDirectoryAfterCleanup(ctx, step.path, pin)
 			return err
 		}
 		if plan.preview.Selection.Force {

@@ -87,13 +87,19 @@ func (m *CloseTaskConfirmModal) Title() string {
 func (m *CloseTaskConfirmModal) SetTerminalSize(width, height int) { m.metadataSize(width, height) }
 
 func (m *CloseTaskConfirmModal) MetadataRequest() (task.MetadataRequest, bool) {
-	// Only a close that tags is drafted against the last tag. Any other close drafts the review it
-	// opens, which the generator compares with each service's review target in the task flow.
-	purpose := ai.PurposeMR
+	req := task.MetadataRequest{Purpose: ai.PurposeMR, TaskIDs: []string{m.plan.TaskID}, Title: m.metadataValue("title"), Description: m.metadataValue("description")}
 	if m.hasTagColumn {
-		purpose = ai.PurposeTag
+		req.Purpose = ai.PurposeTag
+		for _, svc := range m.plan.Services {
+			if svc.ForgePlan != nil {
+				req.ReviewServices = append(req.ReviewServices, svc.ServiceName)
+			}
+			if svc.TagPlan != nil {
+				req.TagServices = append(req.TagServices, svc.ServiceName)
+			}
+		}
 	}
-	return task.MetadataRequest{Purpose: purpose, TaskIDs: []string{m.plan.TaskID}, Title: m.metadataValue("title"), Description: m.metadataValue("description")}, !m.discarding
+	return req, !m.discarding
 }
 
 func (m *CloseTaskConfirmModal) ApplyMetadataDraft(draft ai.Draft) {

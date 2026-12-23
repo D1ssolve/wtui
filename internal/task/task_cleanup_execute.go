@@ -97,7 +97,7 @@ func (m *manager) ExecuteTaskCleanup(ctx context.Context, plan TaskCleanupPlan, 
 		}
 	}
 	plan = fresh
-	if err := m.verifyTaskTrainCleanup(ctx, plan); err != nil {
+	if err := m.verifyTaskTrainCleanup(ctx, plan.preview.TaskID, plan.trainPin); err != nil {
 		return result, fmt.Errorf("%w: verify recorded train delivery: %w", ErrTaskCleanupBlocked, err)
 	}
 	pending := filepath.Join(m.taskDir(plan.preview.TaskID), pendingCleanupFile)

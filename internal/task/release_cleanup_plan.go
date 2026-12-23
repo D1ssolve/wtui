@@ -81,6 +81,7 @@ type ReleaseCleanupPlan struct {
 	fingerprint    [32]byte
 	steps          []releaseCleanupStep
 	repoPaths      []string
+	trainPins      map[string]trainCleanupPin
 }
 
 type releaseCleanupStepKind uint8
@@ -242,6 +243,7 @@ func (m *manager) planReleaseCleanup(ctx context.Context, releaseID string, sele
 	worktreesByRepo := make(map[string][]git.WorktreeEntry)
 	overrides := make(map[string]map[string]gitflow.TaskServiceOverride)
 	if selection.RemoveTasks {
+		plan.trainPins = make(map[string]trainCleanupPin)
 		for _, taskID := range tasks {
 			if validateTaskID(taskID) != nil {
 				continue
@@ -249,6 +251,11 @@ func (m *manager) planReleaseCleanup(ctx context.Context, releaseID string, sele
 			if overrides[taskID], err = m.ServiceFlowOverrides(ctx, taskID); err != nil {
 				return plan, fmt.Errorf("cleanup task %s: %w", taskID, err)
 			}
+			pin, _, err := readTrainCleanupPin(m.taskDir(taskID))
+			if err != nil {
+				return plan, fmt.Errorf("%w: task %s: %w; inspect the saved train before retrying", ErrReleaseCleanupBlocked, taskID, err)
+			}
+			plan.trainPins[taskID] = pin
 		}
 	}
 
