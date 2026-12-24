@@ -54,6 +54,9 @@ func TestResolve_TaskTypeMachineErrors(t *testing.T) {
 		{"close on another key", "          c: {wait: manual, on: {close: {key: K, action: close, to: done}}}\n" + done, "close is a C event"},
 		{"C for a plain event", "          c: {wait: manual, on: {go: {key: C, to: done}}}\n" + done, "C is reserved for the close event"},
 		{"panel key", "          c: {wait: manual, on: {go: {key: v, to: done}}}\n" + done, "already bound by wtui"},
+		{"launcher key", "          c: {wait: manual, on: {go: {key: o, to: done}}}\n" + done, "already bound by wtui"},
+		{"freed uppercase O", "          c: {wait: manual, on: {go: {key: O, to: done}}}\n" + done, ""},
+		{"freed uppercase R", "          c: {wait: manual, on: {go: {key: R, to: done}}}\n" + done, ""},
 		{"merge wait before close", "          c: {wait: manual, on: {go: {key: A, to: r}}}\n          r: {wait: review_merged, next: done, on: {m: {key: M, action: merge_reviews}}}\n" + done, "no review is opened"},
 		{"release step", "          c: {run: [{cut_branch: {from: integration}}], next: done}\n" + done, "not available in task machine steps"},
 		{"release branch ref", "          c: {run: [{pipeline: {on: release}}], next: done}\n" + done, "is not a branch here"},
@@ -61,6 +64,12 @@ func TestResolve_TaskTypeMachineErrors(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := resolveYAML(t, base+tc.states)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("Resolve error: %v", err)
+				}
+				return
+			}
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error = %v, want %q", err, tc.want)
 			}

@@ -1,0 +1,28 @@
+Todo 4: reserve lowercase o and release uppercase O and R.
+
+Baseline (unchanged worktree):
+- `go test ./internal/gitflow/ -count=1` — PASS.
+
+Verification:
+- `go test ./internal/gitflow/ -count=1` after changes — PASS.
+- `go build ./... && go vet ./... && go test ./... -count=1` — PASS.
+- `GOOS=windows GOARCH=amd64 go build ./...` — PASS.
+- `test -z "$(gofmt -l internal/gitflow)"` — PASS (`gofmt: clean`).
+- `openspec validate task-open-launchers --strict` — BLOCKED: OpenSpec reports
+  `Unknown item 'task-open-launchers'`. The task-open-launchers change directory
+  and its `tasks.md` are absent from this worktree, so tasks 4.1 and 4.2 could
+  not be ticked here.
+
+Real-binary CLI QA:
+- Built with `go build -o /tmp/tol-w1-t4-wtui ./cmd/wtui`.
+- Ran with temporary HOME, XDG_CONFIG_HOME and XDG_STATE_HOME.
+- Task machine event on `R`: exit 0; flow output included
+  `[R continue -> done]`.
+- Replaced the event key with `o`: exit 1; stderr named
+  `workflow.task_types.feature.machine.states.wait.on.continue.key` and
+  reported that `o` is already bound by wtui.
+- The QA shell trap removed the binary. It could not initially remove the
+  temporary HOME because Go had put read-only module-cache directories under
+  `$HOME/go`; after inspecting that exact directory and confirming it had no
+  symlinks, `chmod -R u+w` and `rm -rf` removed it. Final checks confirmed the
+  temporary HOME and binary were absent.

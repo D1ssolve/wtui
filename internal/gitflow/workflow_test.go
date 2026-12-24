@@ -113,6 +113,19 @@ func TestResolve_ExtensionKeyHolder_CompilesLikeInline(t *testing.T) {
 	if holder != inline || !strings.Contains(holder, "ops: prefixes ops/") {
 		t.Fatalf("holder flow:\n%s\ninline flow:\n%s", holder, inline)
 	}
+	lines := strings.Split(FormatReference(), "\n")
+	for _, label := range []string{"Keys release events must not use:", "Keys task events must not use:"} {
+		var keys []string
+		for _, line := range lines {
+			if strings.HasPrefix(line, label+" ") {
+				keys = strings.Fields(strings.TrimPrefix(line, label+" "))
+				break
+			}
+		}
+		if !slices.Contains(keys, "o") || slices.Contains(keys, "O") || slices.Contains(keys, "R") {
+			t.Fatalf("%s got keys %v, want o and neither O nor R", label, keys)
+		}
+	}
 }
 
 func TestResolve_NumericNames_CompileLikeQuotedNames(t *testing.T) {

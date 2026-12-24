@@ -172,11 +172,11 @@ func linearMachine(steps []Step, production string) *Machine {
 var reservedStateNames = []string{"draft", "validating", "merging", "branching", "pushing", "awaiting_task_merge", "integrating_tasks", "task_merge_blocked", "task_merge_partial", "syncing_develop", "tagging", "failed"}
 
 // reservedReleaseKeys are bound by the Releases panel and the global keymap.
-var reservedReleaseKeys = []string{"W", "E", "r", "j", "k", "g", "G", "h", "l", "N", "d", "x", "D", "P", "O", "R", "q", "?", ":", ",", ".", "/", "f", "L", "0", "1", "2", "3", "ctrl+r", "ctrl+p", "ctrl+c", "enter", "esc", "tab"}
+var reservedReleaseKeys = []string{"W", "E", "r", "j", "k", "g", "G", "h", "l", "N", "d", "x", "D", "P", "o", "q", "?", ":", ",", ".", "/", "f", "L", "0", "1", "2", "3", "ctrl+r", "ctrl+p", "ctrl+c", "enter", "esc", "tab"}
 
 // reservedTaskKeys are bound by the Tasks and Services panels and the global keymap;
 // C and M stay available for the close and merge_reviews events that drive those screens.
-var reservedTaskKeys = []string{"W", "E", "r", "j", "k", "g", "G", "h", "l", "N", "q", "?", ":", ",", ";", ".", "/", "f", "a", "c", "D", "P", "d", "H", "i", "I", "m", "O", "R", "S", "T", "v", "V", "X", "L", "0", "1", "2", "3", "ctrl+r", "ctrl+p", "ctrl+c", "enter", "esc", "tab"}
+var reservedTaskKeys = []string{"W", "E", "r", "j", "k", "g", "G", "h", "l", "N", "q", "?", ":", ",", ";", ".", "/", "f", "a", "c", "D", "P", "d", "H", "i", "I", "m", "o", "S", "T", "v", "V", "X", "L", "0", "1", "2", "3", "ctrl+r", "ctrl+p", "ctrl+c", "enter", "esc", "tab"}
 
 const (
 	// TaskBranchRef names each service's task branch in task states.
