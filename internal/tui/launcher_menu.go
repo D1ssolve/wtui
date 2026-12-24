@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -152,9 +153,11 @@ func launchTarget(from modal.LauncherTarget) (launcher.Target, error) {
 }
 
 func (m Model) launch(msg modal.LaunchMsg) (Model, tea.Cmd) {
-	if _, open := m.modal.(*modal.LauncherMenu); !open || m.opRunning {
+	menu, openMenu := m.modal.(*modal.LauncherMenu)
+	if !openMenu || m.opRunning {
 		return m, nil
 	}
+	listed := slices.ContainsFunc(menu.Rows(), func(row launcher.Row) bool { return row.ID == msg.Launcher.ID })
 	m.modal = nil
 	m.opRunning = true
 	m.operationGeneration++
@@ -162,6 +165,10 @@ func (m Model) launch(msg modal.LaunchMsg) (Model, tea.Cmd) {
 	m.outputPanel.AppendLine("Opening " + launchSubject(msg.Target) + " in " + msg.Launcher.Name + " from " + msg.Target.Dir + "...")
 	open := func() tea.Msg {
 		failed := CommandDoneMsg{Generation: m.operationGeneration, Op: op, TaskID: msg.Target.TaskID}
+		if !listed {
+			failed.Err = launcherStartError{fmt.Errorf("%w: %s", launcher.ErrNotListed, msg.Launcher.ID)}
+			return failed
+		}
 		target, err := launchTarget(msg.Target)
 		if err != nil {
 			failed.Err = err

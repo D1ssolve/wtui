@@ -39,14 +39,15 @@ const (
 var launcherHints = []string{"[key] open", "[↑/↓] [Enter] select", "[Ctrl+R] rescan", "[Esc] close"}
 
 type LauncherMenu struct {
-	target   LauncherTarget
-	rows     []launcher.Row
-	cursor   int
-	loaded   bool
-	pending  string
-	scanning bool
-	width    int
-	height   int
+	target        LauncherTarget
+	rows          []launcher.Row
+	cursor        int
+	loaded        bool
+	pending       string
+	pendingLaunch tea.Cmd
+	scanning      bool
+	width         int
+	height        int
 }
 
 // NewLauncherMenu starts empty and silent: the caller loads the rows and passes them to SetRows.
@@ -74,6 +75,10 @@ func (m *LauncherMenu) SetRows(rows []launcher.Row) tea.Cmd {
 	m.rows, m.loaded, m.scanning = rows, true, false
 	index := slices.IndexFunc(rows, func(r launcher.Row) bool { return r.ID == selected })
 	m.cursor = max(0, index)
+	if cmd := m.pendingLaunch; cmd != nil {
+		m.pendingLaunch = nil
+		return cmd
+	}
 	key := m.pending
 	m.pending = ""
 	if key == "enter" && selected != "" && index < 0 {
@@ -109,11 +114,11 @@ func (m *LauncherMenu) Update(msg tea.Msg) (Modal, tea.Cmd) {
 		if !m.loaded {
 			return m, nil
 		}
-		// Keep the old rows visible, but resolve selections only against the new rows.
+		// Keep the displayed bindings active until the new rows arrive.
 		m.loaded, m.scanning = false, true
 		return m, func() tea.Msg { return RescanLaunchersMsg{} }
 	}
-	if m.pending != "" {
+	if m.pending != "" || m.pendingLaunch != nil {
 		return m, nil
 	}
 	switch pressed {
@@ -123,7 +128,10 @@ func (m *LauncherMenu) Update(msg tea.Msg) (Modal, tea.Cmd) {
 		m.cursor = max(min(m.cursor+1, len(m.rows)-1), 0)
 	default:
 		if !m.loaded {
-			if pressed == "enter" || len(pressed) == 1 && strings.Contains(launcher.KeyAlphabet, pressed) {
+			if len(m.rows) > 0 && pressed != "enter" {
+				// Capture the displayed row now: a rescan can reuse its key.
+				m.pendingLaunch = m.launchKey(pressed)
+			} else if pressed == "enter" || len(pressed) == 1 && strings.Contains(launcher.KeyAlphabet, pressed) {
 				m.pending = pressed
 			}
 			return m, nil

@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -40,21 +42,29 @@ func responsiveUpdate(t *testing.T, m Model, msg tea.Msg) (Model, tea.Cmd) {
 }
 
 func TestLauncherMenu_HeldRescan(t *testing.T) {
+	wez := launcher.Row{ID: "wezterm", Name: "WezTerm", Key: "w", Kind: launcher.KindTerminal}
+	moved := wez
+	moved.Key = "e"
+	wind := launcher.Row{ID: "windsurf", Name: "Windsurf", Key: "w", Kind: launcher.KindIDE}
 	for _, tc := range []struct {
-		name   string
-		key    tea.KeyPressMsg
-		cancel bool
+		name            string
+		key             tea.KeyPressMsg
+		cancel          bool
+		rows, rescanned []launcher.Row
+		want            string
 	}{
-		{"cancel", sendKey("z"), true},
-		{"letter", sendKey("z"), false},
-		{"enter", tea.KeyPressMsg{Code: tea.KeyEnter}, false},
+		{"cancel", sendKey("z"), true, []launcher.Row{zedRow}, []launcher.Row{rexRow, zedRow}, ""},
+		{"letter", sendKey("z"), false, []launcher.Row{zedRow}, []launcher.Row{rexRow, zedRow}, "zed"},
+		{"enter", tea.KeyPressMsg{Code: tea.KeyEnter}, false, []launcher.Row{zedRow}, []launcher.Row{rexRow, zedRow}, "zed"},
+		{"removed", sendKey("w"), false, []launcher.Row{wez}, []launcher.Row{wind}, ""},
+		{"reassigned", sendKey("w"), false, []launcher.Row{zedRow, wez}, []launcher.Row{wind, moved}, "wezterm"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := &heldRescan{
 				entered: make(chan struct{}), release: make(chan struct{}),
 				stubLaunchers: &stubLaunchers{
-					rows:      []launcher.Row{zedRow},
-					rescanned: []launcher.Row{rexRow, zedRow},
+					rows:      tc.rows,
+					rescanned: tc.rescanned,
 				},
 			}
 			release := sync.OnceFunc(func() { close(svc.release) })
@@ -98,7 +108,17 @@ func TestLauncherMenu_HeldRescan(t *testing.T) {
 					return
 				}
 				m, launch := step(t, m, choose)
-				if done := launchDone(t, launch); done.Err != nil || menu.Scanning() || len(*starts) != 1 || (*starts)[0].Name != "zed" || (*starts)[0].Dir != m.tasksPanel.SelectedTask().Dir {
+				done := launchDone(t, launch)
+				if tc.want == "" {
+					m = feed(m, done)
+					out := m.outputPanel.RecentText(10)
+					if !errors.Is(done.Err, launcher.ErrNotListed) || len(*starts) != 0 ||
+						!strings.Contains(out, "wezterm") || strings.Count(out, launcherRescanNext) != 1 {
+						t.Fatalf("completion=%+v starts=%+v output=%s", done, *starts, out)
+					}
+					return
+				}
+				if done.Err != nil || menu.Scanning() || len(*starts) != 1 || (*starts)[0].Name != tc.want || (*starts)[0].Dir != m.tasksPanel.SelectedTask().Dir {
 					t.Fatalf("completion=%+v starts=%+v", done, *starts)
 				}
 			case <-time.After(time.Second):
