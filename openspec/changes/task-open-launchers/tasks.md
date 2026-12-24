@@ -8,9 +8,9 @@
 
 ## 2. launcher: detection and the state file
 
-- [ ] 2.1 Implement detection with an injected environment (GOOS, PATH lookup, file existence, home) covering `/Applications`, `~/Applications`, prefix-matched JetBrains bundles and `PATH`; verify table tests per OS with fake bundles and commands
-- [ ] 2.2 Implement `launchers.json` load/save in the wtui state directory (design D5) with atomic writes; treat missing, invalid, other-`goos` and other-`version` files as missing; verify tests for each case, a round trip and a failed write that keeps the in-memory result
-- [ ] 2.3 Wire the state path and detection environment through `internal/app` dependencies; verify `go build ./...` and an app test that the launcher service is built with the XDG state path
+- [x] 2.1 Implement detection with an injected environment (GOOS, PATH lookup, file existence, home) covering `/Applications`, `~/Applications`, prefix-matched JetBrains bundles and `PATH`; verify table tests per OS with fake bundles and commands
+- [x] 2.2 Implement `launchers.json` load/save in the wtui state directory (design D5) with atomic writes; treat missing, invalid, other-`goos` and other-`version` files as missing; verify tests for each case, a round trip and a failed write that keeps the in-memory result
+- [x] 2.3 Wire the state path and detection environment through `internal/app` dependencies; verify `go build ./...` and an app test that the launcher service is built with the XDG state path
 
 ## 3. config: `open` block
 
