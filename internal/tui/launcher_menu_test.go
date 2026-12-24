@@ -247,7 +247,7 @@ func TestLauncherMenu_FirstChoiceWins(t *testing.T) {
 func TestLaunch_RexSameID(t *testing.T) {
 	const taskSession = `{"session_id":"session:task","label":"T-1"}`
 	record := fakeRex(t, `[`+taskSession+`]`, "0")
-	m, _ := launcherModel(t, &stubLaunchers{rows: []launcher.Row{rexRow}})
+	m, _ := launcherModel(t, &stubLaunchers{rows: []launcher.Row{rexRow}, proc: openIn("rex", launcher.Detach)})
 	dir := t.TempDir()
 	m.releasesPanel.SetReleases([]domain.Release{{ID: "T-1", Dir: dir}})
 	open := func(focus FocusPanel, taskID string) {
@@ -278,7 +278,7 @@ func TestLaunch_RexSameID(t *testing.T) {
 
 func TestLaunch_RemovedRexRescans(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	m, _ := launcherModel(t, &stubLaunchers{rows: []launcher.Row{rexRow}})
+	m, _ := launcherModel(t, &stubLaunchers{rows: []launcher.Row{rexRow}, proc: openIn("rex", launcher.Detach)})
 	m, _ = pressOpen(t, m)
 	m, launch := pick(t, m, "x")
 	done := launchDone(t, launch)
@@ -860,7 +860,7 @@ func TestLaunch_RexRowUsesTheSessionFlow(t *testing.T) {
 			if tc.stderr != "" {
 				t.Setenv("WTUI_TEST_REX_SELECT_STDERR", tc.stderr)
 			}
-			svc := &stubLaunchers{rows: []launcher.Row{zedRow, rexRow}, proc: openIn("/bin/zed", launcher.Detach)}
+			svc := &stubLaunchers{rows: []launcher.Row{zedRow, rexRow}, proc: openIn("rex", launcher.Detach)}
 			m, started := launcherModel(t, svc)
 			label, dir, taskID := "T-1", m.tasksPanel.SelectedTask().Dir, "T-1"
 			if tc.release {
@@ -870,7 +870,7 @@ func TestLaunch_RexRowUsesTheSessionFlow(t *testing.T) {
 
 			m, _ = pressOpen(t, m)
 			m, launch := pick(t, m, rexRow.Key)
-			if m.modal != nil || !m.opRunning {
+			if m.modal != nil || !m.opRunning || len(svc.targets) != 0 {
 				t.Fatalf("modal=%T busy=%v, want a closed menu and a running session command", m.modal, m.opRunning)
 			}
 			msg := launch().(tea.BatchMsg)[0]()
@@ -896,8 +896,8 @@ func TestLaunch_RexRowUsesTheSessionFlow(t *testing.T) {
 			if got := rexCalls(t, record); !slices.Equal(got, want) {
 				t.Fatalf("rex calls = %q, want %q", got, want)
 			}
-			if len(*started) != 0 || len(svc.targets) != 0 {
-				t.Fatalf("Rex must not start a process: started=%+v asked=%+v", *started, svc.targets)
+			if len(*started) != 0 || len(svc.targets) != 1 || svc.targets[0].Dir != dir || svc.targets[0].IsRelease != tc.release {
+				t.Fatalf("Rex resolution: started=%+v asked=%+v", *started, svc.targets)
 			}
 		})
 	}

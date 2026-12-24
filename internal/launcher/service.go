@@ -97,6 +97,10 @@ func (o Options) reconcile(catalog []Entry, detected []Found) ([]Entry, map[stri
 		}
 	}
 	for _, e := range o.Extra {
+		if defs[e.ID].Kind == KindRex {
+			// The override supplies the executable, not the session protocol.
+			e.Kind = KindRex
+		}
 		defs[e.ID] = e
 		found = withCommand(found, e.ID, e.Commands[0])
 	}
@@ -130,14 +134,17 @@ func editorEntry(command string, catalog []Entry) Entry {
 	}}
 }
 
-// Proc resolves an id from the most recent menu. KindRex uses the TUI session
-// flow instead of a process and returns a zero Proc.
+// Proc resolves an id from the most recent menu. For Rex the session flow
+// supplies the arguments separately for each CLI call.
 func (s *Service) Proc(id string, target Target) (Proc, error) {
 	s.mu.Lock()
 	item, ok := s.listed[id]
 	s.mu.Unlock()
 	if !ok {
 		return Proc{}, fmt.Errorf("%w: %s", ErrNotListed, id)
+	}
+	if item.entry.Kind == KindRex {
+		return Proc{Name: item.found.Path}, nil
 	}
 	return BuildProc(s.opts.Env.GOOS, item.entry, item.found, target), nil
 }

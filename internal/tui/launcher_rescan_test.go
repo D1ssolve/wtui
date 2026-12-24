@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -10,7 +11,66 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/D1ssolve/wtui/internal/launcher"
+	"github.com/D1ssolve/wtui/internal/tui/modal"
 )
+
+func TestLauncherMenu_EarlyRescan(t *testing.T) {
+	for _, action := range []string{"refresh", "cancel", "enter"} {
+		t.Run(action, func(t *testing.T) {
+			svc := &stubLaunchers{
+				rows: []launcher.Row{zedRow}, rescanned: []launcher.Row{{ID: "kitty", Key: "k"}},
+				proc: func(id string, _ launcher.Target) (launcher.Proc, error) {
+					return launcher.Proc{Name: id, Mode: launcher.Detach}, nil
+				},
+			}
+			m, starts := launcherModel(t, svc)
+			opened, load := m.Update(sendKey("o"))
+			cached := firstMsg(t, load)
+			m = opened.(Model)
+			menu := m.modal.(*modal.LauncherMenu)
+			for range 2 {
+				updated, cmd := m.Update(sendKey("ctrl+r"))
+				m = updated.(Model)
+				if cmd != nil || svc.rescans != 0 {
+					t.Fatal("rescan ran before the held load returned")
+				}
+			}
+			switch action {
+			case "cancel":
+				m = feed(m, sendKey("esc"))
+			case "enter":
+				m = feed(m, sendKey("enter"))
+			}
+			loaded, request := m.Update(cached)
+			m = loaded.(Model)
+			if action == "cancel" {
+				if request != nil || m.modal != nil || svc.rescans != 0 {
+					t.Fatal("cancelled request survived")
+				}
+				return
+			}
+			if request == nil || len(menu.Rows()) != 0 {
+				t.Fatalf("request=%v rows=%+v", request != nil, menu.Rows())
+			}
+			m, scan := step(t, m, request)
+			if svc.rescans != 0 {
+				t.Fatal("Update ran the scan")
+			}
+			m, choice := step(t, m, scan)
+			if svc.rescans != 1 || !slices.Equal(menu.Rows(), svc.rescanned) || menu.Scanning() {
+				t.Fatalf("rescans=%d rows=%+v", svc.rescans, menu.Rows())
+			}
+			if action == "enter" {
+				_, launch := step(t, m, choice)
+				if done := launchDone(t, launch); done.Err != nil || len(*starts) != 1 || (*starts)[0].Name != "kitty" {
+					t.Fatalf("done=%+v starts=%v", done, *starts)
+				}
+			} else if choice != nil {
+				t.Fatal("unexpected follow-up after refresh")
+			}
+		})
+	}
+}
 
 type heldRescan struct {
 	*stubLaunchers
