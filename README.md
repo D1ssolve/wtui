@@ -45,7 +45,7 @@ New in 0.20: Jira issues inside wtui. Press `J` to pick an issue from your saved
 - **Team defaults for MRs** - draft, labels, reviewers and assignees per task type or release ([`mr:`](docs/configuration.md#mr-policy)).
 - **AI where it saves time (optional)** - MR and release texts, `E` explains the task's latest failure and the next step (and says when it has already recovered), `wtui flow --draft "how your team works"` writes a validated `workflow:` block. Codex CLI by default, or Claude Code with `ai.provider: claude`.
 - **Focused workspaces** - a VS Code workspace per task, plus a .NET solution when the `dotnet` CLI is installed.
-- **Rex sessions** - `t` opens a [Rex](https://www.superlogical.com/rex) session named after the task, with a shell in the task directory, so you can follow the work from another device.
+- **Open anywhere** - `o` then a letter opens the task (or a release folder) in any installed IDE or terminal, Rider and Rex included. Letters stay the same between runs, and `ctrl+r` in the menu rescans. To add tools or pin letters, see [Opening tasks](docs/configuration.md#opening-tasks).
 
 ## Key terms
 
@@ -68,7 +68,7 @@ go install github.com/D1ssolve/wtui/cmd/wtui@latest
 1. **Clone your service repositories** into one directory. wtui doesn't clone anything; it finds Git clones a few levels below that directory (`root_dir`). `git-flow` needs `master` and `develop` in every repository; with only `main`, use `github-flow` or `trunk-based`.
 2. **Create a config** - `wtui init` asks for that directory, the task directory, the editor and a workflow, and writes a validated config (it never overwrites an existing one without `--force`). Non-interactive: `wtui init --root ~/dev --preset github-flow --yes`. Writing it by hand: see [minimal configuration](docs/configuration.md#minimal-configuration).
 3. **Check and start** - `wtui flow` shows the workflow wtui will follow; `wtui` starts the TUI. `--config PATH` selects another file; `wtui --help` lists every command.
-4. **Start a task** - press `i`, enter a task ID (for example `PROJ-101`) and select the repositories. wtui creates a branch and a worktree per service under `tasks_root/PROJ-101/`; `O` opens it in your editor.
+4. **Start a task** - press `i`, enter a task ID (for example `PROJ-101`) and select the repositories. wtui creates a branch and a worktree per service under `tasks_root/PROJ-101/`; press `o`, then a tool's letter, to open it in your IDE or terminal.
 
 Press `?` for keyboard help in the focused panel, or `:` / `Ctrl+P` to search and run any action.
 

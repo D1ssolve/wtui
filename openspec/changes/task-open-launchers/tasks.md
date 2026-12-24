@@ -32,7 +32,7 @@
 
 ## 6. docs
 
-- [ ] 6.1 Update README (Highlights, Everyday flow), `docs/workflows.md` and `docs/workflows.en.md` (aligned) to describe `o` and drop `O`, `R`, `t`; verify `grep` finds no task-opening mention of `O`, `R` or `t` in README and docs
+- [x] 6.1 Update README (Highlights, Everyday flow), `docs/workflows.md` and `docs/workflows.en.md` (aligned) to describe `o` and drop `O`, `R`, `t`; verify `grep` finds no task-opening mention of `O`, `R` or `t` in README and docs
 
 ## Workflow follow-up
 
