@@ -34,6 +34,7 @@ type Config struct {
 	Close            *CloseConfig      `yaml:"close"`
 	Prune            *PruneConfig      `yaml:"prune"`
 	Worktree         *WorktreeConfig   `yaml:"worktree"`
+	Open             *OpenConfig       `yaml:"open"`
 }
 
 type WorktreeConfig struct {
@@ -254,6 +255,9 @@ func (c *Config) Effective() (*Config, error) {
 		return nil, err
 	}
 	if err := c.effectiveWorktree(); err != nil {
+		return nil, err
+	}
+	if err := c.effectiveOpen(); err != nil {
 		return nil, err
 	}
 
