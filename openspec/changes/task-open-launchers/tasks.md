@@ -14,9 +14,9 @@
 
 ## 3. config: `open` block
 
-- [ ] 3.1 Add `open.tools` (`id`, `name`, `command`, `args`, `mode`) and `open.keys` to the config with defaults (`args: ["{dir}"]`, `mode: detach`) and unknown-key rejection; verify parse tests including a catalog id override
-- [ ] 3.2 Validate entries and pins with path-based messages (missing id/name/command, repeated id, bad id format, bad mode, pin not one lowercase letter or digit, repeated pin, reserved menu key); verify one table row per rule, each failing for its own reason
-- [ ] 3.3 Document `open:` and the `editor` behaviour in `docs/configuration.md`; verify the documented example config loads in a test
+- [x] 3.1 Add `open.tools` (`id`, `name`, `command`, `args`, `mode`) and `open.keys` to the config with defaults (`args: ["{dir}"]`, `mode: detach`) and unknown-key rejection; verify parse tests including a catalog id override
+- [x] 3.2 Validate entries and pins with path-based messages (missing id/name/command, repeated id, bad id format, bad mode, pin not one lowercase letter or digit, repeated pin, reserved menu key); verify one table row per rule, each failing for its own reason
+- [x] 3.3 Document `open:` and the `editor` behaviour in `docs/configuration.md`; verify the documented example config loads in a test
 
 ## 4. gitflow: reserved event keys
 

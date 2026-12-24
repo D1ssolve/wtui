@@ -200,13 +200,51 @@ The complete example shows every key, not a recommended starting point. Prefer t
 |---|---|---|---|
 | `root_dir` | string | current working directory | Root scanned for Git repositories. |
 | `tasks_root` | string | `<root_dir>/.tasks` | Parent directory for task worktrees and default release storage. |
-| `editor` | string | `code` | Editor executable name or path (without arguments), used by `O`. VS Code, Code Insiders, VSCodium, and Cursor open the generated `.code-workspace`; other editors open the task root folder. |
+| `editor` | string | `code` | Editor executable name or path (without arguments), listed first in the `o` menu. VS Code, Code Insiders, VSCodium, and Cursor open the generated `.code-workspace`; other editors open the task root folder. |
 | `concurrency` | integer | `4` | Global worker limit for task operations. `0` uses the default; negative values are rejected. |
 | `discovery_depth` | integer | `4` | Maximum repository scan depth. `0` uses the default; values below `2` are rejected. |
 | `output_panel_lines` | integer | `12` | Preferred output panel height, `3..40`. `0` uses the default; other values outside the range are rejected. |
 | `log_level` | string | `INFO` | File logger level. |
 
-Zed opens tasks and release folders in a new window with `--new`; VS Code and the compatible editors listed above use `--new-window`. Other editors receive only the folder path and use their own window preferences. `R` is a separate action that opens Rider: `<taskID>.sln` on Tasks, the release folder on Releases.
+Press `o` on Tasks or Releases to open the selected task or release: the menu lists the editor, the installed IDEs and terminals, Rider and Rex, each with a letter. If `editor` is a known tool, that entry moves to the top; otherwise the menu adds it first and runs it in the terminal, so `editor: nvim` works as before. Zed opens a new window with `-n`; VS Code and the compatible editors listed above use `--new-window`; Rider opens `<taskID>.sln` on Tasks and the release folder on Releases.
+
+### Opening Tasks
+
+`open` adds your own tools to the `o` menu and pins letters:
+
+```yaml
+open:
+  tools:
+    - id: nvim-term
+      name: Neovim
+      command: ghostty
+      args: ["-e", "nvim", "{dir}"]
+    - id: lazygit
+      name: lazygit
+      command: lazygit
+      args: ["-p", "{dir}"]
+      mode: foreground
+  keys:
+    nvim-term: n
+    rider: r
+```
+
+| Key | Description |
+|---|---|
+| `open.tools[].id` | Required. Lowercase letters, digits and `-`, unique. An id of a built-in tool (`zed`, `ghostty`, `rider`, ...) replaces how that tool is started. |
+| `open.tools[].name` | Required. Shown in the menu; the letter is taken from it. |
+| `open.tools[].command` | Required. Executable name or path. |
+| `open.tools[].args` | Arguments; `{dir}` becomes the task or release folder. Default `["{dir}"]`; `[]` passes none. The command also starts in that folder. |
+| `open.tools[].mode` | `detach` (default) starts the tool and keeps wtui running; `foreground` runs it in this terminal until it exits. |
+| `open.keys` | Launcher id to one lowercase letter or digit. Each letter can be pinned once. A pin for a tool that is not installed keeps the letter free for it. |
+
+On Linux, a Ghostty that is already running ignores `--working-directory`. To open each task in a new window, replace the built-in entry:
+
+```yaml
+open:
+  tools:
+    - {id: ghostty, name: Ghostty, command: ghostty, args: ["+new-window", "--working-directory={dir}"]}
+```
 
 ## Environment Overrides
 
