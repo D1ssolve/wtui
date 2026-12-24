@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -18,30 +17,36 @@ import (
 
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/forge"
+	"github.com/D1ssolve/wtui/internal/launcher"
 	"github.com/D1ssolve/wtui/internal/task"
 	"github.com/D1ssolve/wtui/internal/tracker"
 	"github.com/D1ssolve/wtui/internal/tui/modal"
 	"github.com/D1ssolve/wtui/internal/tui/panels"
 )
 
-func TestExecTeaProcessReturnsOriginalErrorAndOp(t *testing.T) {
-	original := errors.New("rider failed")
-	msg := execProcessDoneMsg("Open Rider for IN-001", original, 7)
+func TestLaunchCmd_DetachedReturnsOriginalErrorAndOp(t *testing.T) {
+	original := errors.New("zed failed")
+	proc := launcher.Proc{Name: "zed", Mode: launcher.Detach}
+	m := newTestModel(t, &mockManager{})
+	m.operationGeneration = 7
+	m.startDetached = func(launcher.Proc) error { return original }
+	msg := m.launchCmd(proc, "IN-001", "Open IN-001 in Zed")()
 	done, ok := msg.(CommandDoneMsg)
 	if !ok {
 		t.Fatalf("msg = %T, want CommandDoneMsg", msg)
 	}
-	if !errors.Is(done.Err, original) {
-		t.Fatalf("err = %v, want original error", done.Err)
+	if !errors.Is(done.Err, original) || !errors.Is(done.Err, errLauncherStart) {
+		t.Fatalf("err = %v, want original error as a start failure", done.Err)
 	}
-	if strings.Contains(done.Err.Error(), "shell:") {
-		t.Fatalf("err = %q, must not add shell-specific context", done.Err.Error())
+	if done.Err.Error() != original.Error() {
+		t.Fatalf("err = %q, must not add context to the cause", done.Err.Error())
 	}
-	if done.Op != "Open Rider for IN-001" {
-		t.Fatalf("op = %q, want Open Rider for IN-001", done.Op)
+	if done.Op != "Open IN-001 in Zed" || done.TaskID != "IN-001" || done.Generation != 7 {
+		t.Fatalf("done = %+v, want the launch identity", done)
 	}
 
-	msg = execProcessDoneMsg("Open Rider for IN-001", nil, 7)
+	m.startDetached = func(launcher.Proc) error { return nil }
+	msg = m.launchCmd(proc, "IN-001", "Open IN-001 in Zed")()
 	done, ok = msg.(CommandDoneMsg)
 	if !ok {
 		t.Fatalf("msg = %T, want CommandDoneMsg", msg)
@@ -133,158 +138,6 @@ func fakeIDE(t *testing.T, name string) (string, string) {
 		t.Fatal(err)
 	}
 	return executable, record
-}
-
-func TestOpenReleaseFolderCmd_LiteralDirectoryAndCompletion(t *testing.T) {
-	executable, record := fakeIDE(t, "fake IDE")
-	root := t.TempDir()
-	t.Chdir(root)
-	dir := "release space ; $(touch injected) & 'quoted'"
-	if err := os.Mkdir(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	wantDir := filepath.Join(root, dir)
-	for _, exit := range []string{"0", "7"} {
-		t.Run("exit_"+exit, func(t *testing.T) {
-			t.Setenv("WTUI_TEST_IDE_EXIT", exit)
-			done := runProcessTestCmd(t, openReleaseFolderCmd(executable, "rel-123", "./"+dir+"/../"+dir+"/.", 7))
-			for _, value := range []string{executable, "rel-123", wantDir} {
-				if !strings.Contains(done.Op, value) {
-					t.Fatalf("Op = %q, missing %q", done.Op, value)
-				}
-			}
-			if exit == "0" && done.Err != nil {
-				t.Fatalf("success error = %v", done.Err)
-			}
-			if exit == "7" {
-				var exitErr *exec.ExitError
-				if !errors.As(done.Err, &exitErr) || exitErr.ExitCode() != 7 {
-					t.Fatalf("error = %v, want exit 7", done.Err)
-				}
-			}
-		})
-	}
-	got, err := os.ReadFile(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := strings.Repeat("1\n"+wantDir+"\n"+wantDir+"\n", 2); string(got) != want {
-		t.Fatalf("launch records = %q, want %q", got, want)
-	}
-}
-
-func TestOpenReleaseFolderCmd_InvalidDirectoryDoesNotLaunch(t *testing.T) {
-	executable, record := fakeIDE(t, "fake-editor")
-	file := filepath.Join(t.TempDir(), "manifest.json")
-	if err := os.WriteFile(file, []byte("{}"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	for _, dir := range []string{"", filepath.Join(t.TempDir(), "missing"), file, file + string(os.PathSeparator) + "child"} {
-		t.Run(dir, func(t *testing.T) {
-			msg := openReleaseFolderCmd(executable, "rel-invalid", dir, 7)()
-			done, ok := msg.(CommandDoneMsg)
-			if !ok || done.Err == nil {
-				t.Fatalf("message = %#v, want completion error without process", msg)
-			}
-			for _, value := range []string{executable, "rel-invalid", dir} {
-				if !strings.Contains(done.Op, value) {
-					t.Fatalf("Op = %q, missing %q", done.Op, value)
-				}
-			}
-		})
-	}
-	if _, err := os.Stat(record); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("invalid path launched IDE: stat error = %v", err)
-	}
-}
-
-func TestOpenReleaseFolderCmd_MissingExecutable(t *testing.T) {
-	dir := t.TempDir()
-	executable := filepath.Join(dir, "missing-editor")
-	done := runProcessTestCmd(t, openReleaseFolderCmd(executable, "rel-missing", dir, 7))
-	if !errors.Is(done.Err, os.ErrNotExist) {
-		t.Fatalf("error = %v, want missing executable", done.Err)
-	}
-	for _, value := range []string{executable, "rel-missing", dir} {
-		if !strings.Contains(done.Op, value) {
-			t.Fatalf("Op = %q, missing %q", done.Op, value)
-		}
-	}
-}
-
-func TestTaskIDECommands_PreserveTargetsAndWorkingDirectory(t *testing.T) {
-	executable, record := fakeIDE(t, "rider")
-	t.Setenv("PATH", filepath.Dir(executable)+string(os.PathListSeparator)+os.Getenv("PATH"))
-	dir := t.TempDir()
-	for _, cmd := range []tea.Cmd{riderTaskCmd("TASK-1", dir, 7), editorTaskCmd(executable, "TASK-1", dir, 7)} {
-		if done := runProcessTestCmd(t, cmd); done.Err != nil {
-			t.Fatal(done.Err)
-		}
-	}
-	got, err := os.ReadFile(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "1\nTASK-1.sln\n" + dir + "\n1\n.\n" + dir + "\n"; string(got) != want {
-		t.Fatalf("task launch records = %q, want %q", got, want)
-	}
-}
-
-func TestUpdate_KeyO_EditorTargetsAndWindows(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		windowArg string
-		workspace bool
-	}{
-		{"zed", "--new", false},
-		{"zed.exe", "--new", false},
-		{"code", "--new-window", true},
-		{"code.exe", "--new-window", true},
-		{"code-insiders", "--new-window", true},
-		{"codium", "--new-window", true},
-		{"cursor", "--new-window", true},
-		{"rider", "", false},
-		{"custom editor", "", false},
-	} {
-		for _, release := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/release_%v", tc.name, release), func(t *testing.T) {
-				executable, record := fakeIDE(t, tc.name)
-				dir := t.TempDir()
-				m := releaseFolderTestModel(t, dir)
-				m.cfg.Editor = executable
-				target := dir
-				if !release {
-					m.setFocus(FocusTasks)
-					m.tasksPanel.SetTasks([]domain.Task{{ID: "TASK-1", Dir: dir}})
-					target = "."
-					if tc.workspace {
-						target = "TASK-1.code-workspace"
-					}
-				}
-
-				updated, dispatch := m.Update(sendKey("O"))
-				if dispatch == nil {
-					t.Fatal("O did not dispatch editor action")
-				}
-				_, launch := updated.(Model).Update(dispatch())
-				if launch == nil {
-					t.Fatal("editor action did not launch")
-				}
-				if done := runProcessTestCmd(t, launch); done.Err != nil {
-					t.Fatal(done.Err)
-				}
-
-				got, err := os.ReadFile(record)
-				want := "1\n" + target + "\n" + dir + "\n"
-				if tc.windowArg != "" {
-					want = "2\n" + tc.windowArg + "\n" + target + "\n" + dir + "\n"
-				}
-				if err != nil || string(got) != want {
-					t.Fatalf("launch record = %q, want %q, err = %v", got, want, err)
-				}
-			})
-		}
-	}
 }
 
 func TestLazygitServiceExecCmdUsesWorktreeDir(t *testing.T) {

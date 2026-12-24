@@ -32,19 +32,12 @@ type OpenAddServiceMsg struct {
 	ExistingServices []string
 }
 
-type RiderTaskMsg struct {
-	TaskID  string
-	TaskDir string
-}
-
-type CodeWorkspaceTaskMsg struct {
-	TaskID  string
-	TaskDir string
-}
-
-type RexTaskMsg struct {
-	TaskID  string
-	TaskDir string
+// OpenLauncherMenuMsg asks for the o menu of the selected task, or of the selected release
+// when ReleaseID is set.
+type OpenLauncherMenuMsg struct {
+	TaskID    string
+	ReleaseID string
+	Dir       string
 }
 
 type OpenTaskIssueMsg struct {
@@ -118,16 +111,6 @@ type OpenForgeMenuMsg struct {
 }
 
 type OpenCreateReleaseDialogMsg struct{}
-
-type OpenReleaseEditorMsg struct {
-	ReleaseID  string
-	ReleaseDir string
-}
-
-type OpenReleaseRiderMsg struct {
-	ReleaseID  string
-	ReleaseDir string
-}
 
 type ReleaseVersionsLoadedMsg struct {
 	// TaskIDs is the selection the load was requested for; a dialog that has left it drops the load.

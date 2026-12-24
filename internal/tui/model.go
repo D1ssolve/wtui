@@ -21,6 +21,7 @@ import (
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/forge"
 	"github.com/D1ssolve/wtui/internal/gitflow"
+	"github.com/D1ssolve/wtui/internal/launcher"
 	"github.com/D1ssolve/wtui/internal/logutil"
 	"github.com/D1ssolve/wtui/internal/task"
 	"github.com/D1ssolve/wtui/internal/tui/modal"
@@ -42,6 +43,9 @@ type Model struct {
 	lazygitAvailable bool
 	glabAvailable    bool
 	ghAvailable      bool
+
+	launchers     Launchers
+	startDetached func(launcher.Proc) error
 
 	focus     FocusPanel
 	rightPane FocusPanel
@@ -199,6 +203,7 @@ type Options struct {
 	LazygitAvailable   bool
 	GlabAvailable      bool
 	GhAvailable        bool
+	Launchers          Launchers // nil leaves the o menu off
 	ResolvedFlow       *gitflow.ResolvedGitFlow
 	Version            string
 	WorkflowApply      WorkflowApplyTarget
@@ -239,6 +244,8 @@ func NewWithOptions(cfg *config.Config, mgr task.Manager, logger *slog.Logger, o
 		lazygitAvailable:  opts.LazygitAvailable,
 		glabAvailable:     opts.GlabAvailable,
 		ghAvailable:       opts.GhAvailable,
+		launchers:         opts.Launchers,
+		startDetached:     launcher.StartDetached,
 		spinner:           sp,
 		logPath:           opts.LogPath,
 		logLevel:          opts.LogLevel,
@@ -560,7 +567,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 			newPanel, cmd := m.tasksPanel.Update(msg)
 			m.tasksPanel = newPanel
 			m.recalculateDimensions()
-			return m, cmd
+			return m.dispatchPanelKey(msg, cmd)
 
 		case FocusServices:
 			newPanel, cmd := m.servicesPanel.Update(msg)
@@ -574,7 +581,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 			return m, cmd
 
 		case FocusReleases:
-			if (msg.String() == "O" || msg.String() == "R") && m.releaseMutationBlocked() {
+			if msg.String() == "o" && m.releaseMutationBlocked() {
 				return m, nil
 			}
 			before := selectedReleaseID(m.releasesPanel.SelectedRelease())
@@ -588,7 +595,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 				m.setSelectedReleaseWorkflow()
 			}
 			m.recalculateDimensions()
-			return m, cmd
+			return m.dispatchPanelKey(msg, cmd)
 		}
 
 	case TaskAdvanceDoneMsg:
@@ -955,29 +962,27 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		m.shellInput = &shellInputState{taskDir: msg.TaskDir}
 		return m, nil
 
-	case panels.OpenReleaseEditorMsg:
-		return m.openReleaseFolder(m.cfg.Editor, msg.ReleaseID, msg.ReleaseDir)
+	case panels.OpenLauncherMenuMsg:
+		return m.openLauncherMenu(msg)
 
-	case panels.OpenReleaseRiderMsg:
-		return m.openReleaseFolder("rider", msg.ReleaseID, msg.ReleaseDir)
+	case launchersLoadedMsg:
+		return m.showLaunchers(msg)
 
-	case panels.RiderTaskMsg:
-		m.opRunning = true
-		m.operationGeneration++
-		m.outputPanel.AppendLine("Opening " + msg.TaskID + ".sln in Rider from " + msg.TaskDir + "...")
-		return m, tea.Batch(riderTaskCmd(msg.TaskID, msg.TaskDir, m.operationGeneration), m.spinner.Tick)
+	case launcherStillLoadingMsg:
+		if m.modal == msg.menu {
+			msg.menu.ShowScanning()
+		}
+		return m, nil
 
-	case panels.CodeWorkspaceTaskMsg:
-		m.opRunning = true
-		m.operationGeneration++
-		m.outputPanel.AppendLine("Opening task " + msg.TaskID + " in " + m.cfg.Editor + " from " + msg.TaskDir + "...")
-		return m, tea.Batch(editorTaskCmd(m.cfg.Editor, msg.TaskID, msg.TaskDir, m.operationGeneration), m.spinner.Tick)
+	case modal.RescanLaunchersMsg:
+		menu, open := m.modal.(*modal.LauncherMenu)
+		if !open {
+			return m, nil
+		}
+		return m, loadLaunchersCmd(menu, m.launchers.Rescan)
 
-	case panels.RexTaskMsg:
-		m.opRunning = true
-		m.operationGeneration++
-		m.outputPanel.AppendLine("Opening Rex session " + msg.TaskID + " in " + msg.TaskDir + "...")
-		return m, tea.Batch(rexTaskCmd(msg.TaskID, msg.TaskDir, m.operationGeneration), m.spinner.Tick)
+	case modal.LaunchMsg:
+		return m.launch(msg)
 
 	case panels.OpenTaskIssueMsg:
 		url := taskIssueURL(m.cfg, msg.TaskID, msg.Issue)
@@ -3021,18 +3026,6 @@ func (m Model) startTaskCleanupInspectionWithSelection(taskID string, deleteRemo
 	m.opRunning = true
 	m.outputPanel.AppendLine("Inspecting cleanup for task " + taskID + "...")
 	return m, tea.Batch(planTaskCleanupCmd(m.mgr, taskID, deleteRemoteBranches, m.taskCleanupGeneration, m.operationGeneration), m.spinner.Tick)
-}
-
-func (m Model) openReleaseFolder(executable, releaseID, dir string) (Model, tea.Cmd) {
-	selected := m.releasesPanel.SelectedRelease()
-	if m.focus != FocusReleases || m.releaseMutationBlocked() || m.modal != nil || m.shellInput != nil || m.logOverlay != nil || m.pipelineView != nil ||
-		selected == nil || selected.ID != releaseID || selected.Dir != dir {
-		return m, nil
-	}
-	m.opRunning = true
-	m.operationGeneration++
-	m.outputPanel.AppendLine(fmt.Sprintf("Opening release %s folder %q in %s...", releaseID, dir, executable))
-	return m, tea.Batch(openReleaseFolderCmd(executable, releaseID, dir, m.operationGeneration), m.spinner.Tick)
 }
 
 func (m Model) releaseMutationBlocked() bool {

@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os/exec"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/D1ssolve/wtui/internal/ai"
@@ -45,6 +48,8 @@ func TestFailureKinds_RenderCauseAndOneAction(t *testing.T) {
 		{"release workflow", fmt.Errorf("%w: rel-1", task.ErrReleaseFlowChanged), "workflow changed", "Restore the release configuration", nil},
 		{"production moved", fmt.Errorf("%w: service=api", task.ErrReleaseMasterMoved), "master moved", "Inspect the release branch history", nil},
 		{"unsafe retry", fmt.Errorf("%w: service=api", task.ErrReleaseRetryUnsafe), "retry is unsafe", "Restore the branches", nil},
+		{"launcher removed", launcherStartError{&fs.PathError{Op: "fork/exec", Path: "/bin/zed", Err: syscall.ENOENT}}, "/bin/zed", "Ctrl+R", nil},
+		{"launcher not on PATH", launcherStartError{&exec.Error{Name: "zed", Err: exec.ErrNotFound}}, exec.ErrNotFound.Error(), "Ctrl+R", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, err := NewWithOptions(newTestConfig(), &mockManager{}, logger, Options{Assistant: tc.assistant, LogPath: path})

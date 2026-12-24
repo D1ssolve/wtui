@@ -198,8 +198,7 @@ var actionRegistry = []action{
 	{scope: scopeTasks, keys: []string{"H"}, short: "to feature", help: "Convert hotfix task to feature", when: func(m Model) bool {
 		return panels.CanConvertHotfixTask(m.tasksPanel.SelectedTask(), m.flow)
 	}},
-	{scope: scopeTasks, keys: []string{"O"}, short: "editor", help: "Open selected task in configured editor", when: hasTask},
-	{scope: scopeTasks, keys: []string{"t"}, short: "rex", help: "Show the task's Rex session (created with a shell tab in the task directory)", when: hasTask},
+	{scope: scopeTasks, keys: []string{"o"}, short: "open", help: "Open selected task in an IDE, terminal or Rex (menu)", when: hasTask},
 	{scope: scopeTasks, keys: []string{"B"}, short: "issue", help: "Open the task's issue in the browser: the linked issue, or the task ID as a Jira key via issues.jira_url", when: hasTask},
 	{scope: scopeTasks, keys: []string{";"}, short: "shell", help: "Run shell command in selected task directory", when: hasTask},
 	{scope: scopeTasks, keys: []string{"/", "f"}, short: "filter", help: "Filter tasks"},
@@ -210,7 +209,6 @@ var actionRegistry = []action{
 	{scope: scopeTasks, keys: []string{"c"}, help: "Clone selected task group", when: hasTask},
 	{scope: scopeTasks, keys: []string{"V"}, help: "Validate selected task", when: hasTask},
 	{scope: scopeTasks, keys: []string{"T"}, help: "Browse task tags", when: hasTask},
-	{scope: scopeTasks, keys: []string{"R"}, help: "Open <taskID>.sln in Rider", when: hasTask},
 	{scope: scopeTasks, keys: []string{","}, help: "Show effective config"},
 
 	{scope: scopeServices, keyLabel: "j/k, arrows", help: "Move selection", nav: true},
@@ -233,8 +231,7 @@ var actionRegistry = []action{
 	{scope: scopeReleases, keys: []string{"d"}, short: "cleanup", help: "Clean up selected released release (no scan)", when: releaseIn(domain.ReleaseStatusReleased)},
 	{scope: scopeReleases, keys: []string{"x"}, short: "delete release", help: "Delete selected release: worktrees, branches and tags (tasks are kept)", when: releaseEditable},
 	{scope: scopeReleases, keys: []string{"D", "P"}, short: "scan", help: "Open cleanup review (scan, select, confirm)"},
-	{scope: scopeReleases, keys: []string{"O"}, short: "editor folder", help: "Open release folder in configured editor", when: releaseEditable},
-	{scope: scopeReleases, keys: []string{"R"}, short: "Rider folder", help: "Open release folder in Rider", when: releaseEditable},
+	{scope: scopeReleases, keys: []string{"o"}, short: "open", help: "Open release folder in an IDE or terminal (menu)", when: releaseEditable},
 
 	{scope: scopeOutput, keys: []string{"j", "k"}, keyLabel: "j/k", short: "scroll", help: "Scroll up/down", nav: true},
 	{scope: scopeOutput, keys: []string{"g", "G"}, keyLabel: "g/G", short: "top/bottom", help: "Top/bottom", nav: true},

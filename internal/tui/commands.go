@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +16,7 @@ import (
 	"github.com/D1ssolve/wtui/internal/domain"
 	"github.com/D1ssolve/wtui/internal/forge"
 	"github.com/D1ssolve/wtui/internal/gitflow"
+	"github.com/D1ssolve/wtui/internal/launcher"
 	"github.com/D1ssolve/wtui/internal/logutil"
 	"github.com/D1ssolve/wtui/internal/shell"
 	"github.com/D1ssolve/wtui/internal/task"
@@ -224,45 +223,6 @@ func syncTaskCmd(mgr task.Manager, taskID string, strategy task.SyncStrategy, ge
 		err := mgr.SyncTask(ctx, taskID, strategy, statusCh)
 		return CommandDoneMsg{Generation: generation, Err: err, Op: "Sync task " + taskID, TaskID: taskID}
 	})
-}
-
-func riderTaskCmd(taskID, dir string, generation uint64) tea.Cmd {
-	return execProcessCmd("rider", []string{taskID + ".sln"}, dir, taskID, "Open Rider for "+taskID, generation)
-}
-
-func editorTaskCmd(editor, taskID, dir string, generation uint64) tea.Cmd {
-	target := "."
-	switch strings.TrimSuffix(strings.ToLower(filepath.Base(editor)), ".exe") {
-	case "code", "code-insiders", "codium", "cursor":
-		target = taskID + ".code-workspace"
-	}
-	return execProcessCmd(editor, []string{target}, dir, taskID, "Open "+editor+" for "+taskID, generation)
-}
-
-func openReleaseFolderCmd(executable, releaseID, dir string, generation uint64) tea.Cmd {
-	return func() tea.Msg {
-		path := dir
-		var err error
-		if dir == "" {
-			err = errors.New("release directory is empty")
-		} else {
-			var absolute string
-			absolute, err = filepath.Abs(dir)
-			if err == nil {
-				path = absolute
-				var info os.FileInfo
-				info, err = os.Stat(path)
-				if err == nil && !info.IsDir() {
-					err = errors.New("release path is not a directory")
-				}
-			}
-		}
-		op := fmt.Sprintf("Open %s for release %s folder %q", executable, releaseID, path)
-		if err != nil {
-			return execProcessDoneMsg(op, fmt.Errorf("%s: %w", op, err), generation)
-		}
-		return execProcessCmd(executable, []string{path}, path, "", op, generation)()
-	}
 }
 
 func lazygitServiceCmd(taskID, serviceName, worktreePath string, generation uint64) tea.Cmd {
@@ -848,26 +808,23 @@ func execShellCmd(command, dir string, generation uint64) tea.Cmd {
 	return execTeaProcess(shellExecCommand(command, dir), "", "Run shell command", generation)
 }
 
-func execProcessCmd(name string, args []string, dir, taskID, op string, generation uint64) tea.Cmd {
-	switch strings.TrimSuffix(strings.ToLower(filepath.Base(name)), ".exe") {
-	case "zed":
-		args = append([]string{"--new"}, args...)
-	case "code", "code-insiders", "codium", "cursor":
-		args = append([]string{"--new-window"}, args...)
-	}
-	c := exec.Command(name, args...)
-	c.Dir = dir
-	return execTeaProcess(c, taskID, op, generation)
+// execProcessCmd hands the terminal to a foreground launcher until it exits. An error without an
+// exit status means the tool never ran, which is a launcher start failure.
+func execProcessCmd(proc launcher.Proc, taskID, op string, generation uint64) tea.Cmd {
+	c := exec.Command(proc.Name, proc.Args...)
+	c.Dir = proc.Dir
+	return tea.ExecProcess(c, func(err error) tea.Msg {
+		if exit := (*exec.ExitError)(nil); err != nil && !errors.As(err, &exit) {
+			err = launcherStartError{err}
+		}
+		return CommandDoneMsg{Generation: generation, Err: err, Op: op, TaskID: taskID}
+	})
 }
 
 func execTeaProcess(c *exec.Cmd, taskID, op string, generation uint64) tea.Cmd {
 	return tea.ExecProcess(c, func(err error) tea.Msg {
 		return CommandDoneMsg{Generation: generation, Err: err, Op: op, TaskID: taskID}
 	})
-}
-
-func execProcessDoneMsg(op string, err error, generation uint64) tea.Msg {
-	return CommandDoneMsg{Generation: generation, Err: err, Op: op}
 }
 
 type ExplanationMsg struct {

@@ -49,19 +49,24 @@ func BuildDependencies(cfg *config.Config, logger *slog.Logger) (Dependencies, e
 
 	gitClient := git.NewRemoteCommandClient(logger, cfg.ServiceRemote())
 	manager := buildManager(cfg, logger, resolvedFlow, forgeClients, gitClient)
+	launchers := launcher.Options{
+		Env:      launcher.SystemEnv(),
+		StateDir: logutil.XDGStateDir("wtui"),
+		Editor:   cfg.Editor,
+	}
+	if cfg.Open != nil {
+		// Only the configured tools: the service lists every extra entry as installed.
+		launchers.Extra, launchers.Pins = cfg.Open.Launchers(nil)
+	}
 	return Dependencies{
 		Manager:           manager,
 		MetadataGenerator: task.NewMetadataGenerator(manager, gitClient, provider, resolvedFlow),
 		Assistant:         provider,
 		ResolvedFlow:      resolvedFlow,
-		Launchers: launcher.NewService(launcher.Options{
-			Env:      launcher.SystemEnv(),
-			StateDir: logutil.XDGStateDir("wtui"),
-			Editor:   cfg.Editor,
-		}),
-		LazygitAvailable: lazygitErr == nil,
-		GlabAvailable:    glabAvailable,
-		GhAvailable:      ghAvailable,
+		Launchers:         launcher.NewService(launchers),
+		LazygitAvailable:  lazygitErr == nil,
+		GlabAvailable:     glabAvailable,
+		GhAvailable:       ghAvailable,
 	}, nil
 }
 

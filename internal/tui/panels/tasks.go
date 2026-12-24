@@ -461,14 +461,10 @@ func (p *TasksPanel) actionCmd(key string) (cmd tea.Cmd, handled bool) {
 		forTask(func(t domain.Task) tea.Msg { return OpenSyncStrategyDialogMsg{TaskID: t.ID} })
 	case ";":
 		forTask(func(t domain.Task) tea.Msg { return ShellExecMsg{TaskDir: t.Dir} })
-	case "R":
-		forTask(func(t domain.Task) tea.Msg { return RiderTaskMsg{TaskID: t.ID, TaskDir: t.Dir} })
 	case "C":
 		forTask(func(t domain.Task) tea.Msg { return PlanCloseTaskMsg{TaskID: t.ID} })
-	case "O":
-		forTask(func(t domain.Task) tea.Msg { return CodeWorkspaceTaskMsg{TaskID: t.ID, TaskDir: t.Dir} })
-	case "t":
-		forTask(func(t domain.Task) tea.Msg { return RexTaskMsg{TaskID: t.ID, TaskDir: t.Dir} })
+	case "o":
+		forTask(func(t domain.Task) tea.Msg { return OpenLauncherMenuMsg{TaskID: t.ID, Dir: t.Dir} })
 	case "B":
 		forTask(func(t domain.Task) tea.Msg { return OpenTaskIssueMsg{TaskID: t.ID, Issue: t.Issue} })
 	case "V":
