@@ -567,7 +567,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 			newPanel, cmd := m.tasksPanel.Update(msg)
 			m.tasksPanel = newPanel
 			m.recalculateDimensions()
-			return m, cmd
+			return m.dispatchPanelKey(msg, cmd)
 
 		case FocusServices:
 			newPanel, cmd := m.servicesPanel.Update(msg)
@@ -595,7 +595,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 				m.setSelectedReleaseWorkflow()
 			}
 			m.recalculateDimensions()
-			return m, cmd
+			return m.dispatchPanelKey(msg, cmd)
 		}
 
 	case TaskAdvanceDoneMsg:

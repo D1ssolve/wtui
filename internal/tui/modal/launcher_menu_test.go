@@ -70,6 +70,17 @@ func TestLauncherMenu_Keys(t *testing.T) {
 	}
 }
 
+func TestLauncherMenu_TruncatedKey(t *testing.T) {
+	m := loadedLauncherMenu([]launcher.Row{{Name: "Development Environment for the Production Support Queue", Key: "q"}})
+	for _, size := range [][2]int{{80, 24}, {50, 10}} {
+		m.SetTerminalSize(size[0], size[1])
+		view := launcherMenuView(m)
+		if !strings.Contains(strings.ToLower(view), "[q]") || !strings.Contains(view, "Development") {
+			t.Errorf("%dx%d:\n%s", size[0], size[1], view)
+		}
+	}
+}
+
 func TestLauncherMenu_RowLabels(t *testing.T) {
 	view := launcherMenuView(loadedLauncherMenu(launcherTestRows()))
 	lines := strings.Split(view, "\n")

@@ -67,6 +67,15 @@ func loadLaunchersCmd(menu *modal.LauncherMenu, load func() ([]launcher.Row, err
 	}
 }
 
+// Both panels return a pure message for o. Install the modal before the next
+// key can reach global bindings; only the row load runs asynchronously.
+func (m Model) dispatchPanelKey(key tea.KeyPressMsg, cmd tea.Cmd) (Model, tea.Cmd) {
+	if key.String() == "o" && cmd != nil {
+		return m.handle(cmd())
+	}
+	return m, cmd
+}
+
 func (m Model) openLauncherMenu(msg panels.OpenLauncherMenuMsg) (Model, tea.Cmd) {
 	if m.launchers == nil || m.opRunning || m.modal != nil || m.shellInput != nil || m.logOverlay != nil || m.pipelineView != nil {
 		return m, nil
@@ -100,8 +109,7 @@ func (m Model) showLaunchers(msg launchersLoadedMsg) (Model, tea.Cmd) {
 		m.logger.Warn("launcher menu not saved", "err", msg.err.Error())
 		m.outputPanel.AppendLine("Warning: the launcher menu was not saved: " + msg.err.Error() + ". Make that folder writable, or wtui scans again on every o.")
 	}
-	msg.menu.SetRows(msg.rows)
-	return m, nil
+	return m, msg.menu.SetRows(msg.rows)
 }
 
 func launchSubject(target modal.LauncherTarget) string {

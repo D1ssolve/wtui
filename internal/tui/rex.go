@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os/exec"
 	"strings"
 	"time"
@@ -21,6 +22,9 @@ func rexTaskCmd(taskID, dir string, generation uint64) tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		err := openRexSession(ctx, taskID, dir)
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+			err = launcherStartError{err}
+		}
 		if errors.Is(err, errRexRemoteControlOff) {
 			return OutputLineMsg{
 				Line: "Rex session " + taskID + " is ready; turn on Remote Control in Rex.app (Settings > General) to switch to it automatically",

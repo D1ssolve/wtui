@@ -43,6 +43,7 @@ type LauncherMenu struct {
 	rows     []launcher.Row
 	cursor   int
 	loaded   bool
+	pending  string
 	scanning bool
 	width    int
 	height   int
@@ -65,13 +66,16 @@ func (m *LauncherMenu) SetTerminalSize(width, height int) {
 	m.width, m.height = width, height
 }
 
-func (m *LauncherMenu) SetRows(rows []launcher.Row) {
+func (m *LauncherMenu) SetRows(rows []launcher.Row) tea.Cmd {
 	selected := ""
 	if m.cursor < len(m.rows) {
 		selected = m.rows[m.cursor].ID
 	}
 	m.rows, m.loaded, m.scanning = rows, true, false
 	m.cursor = max(0, slices.IndexFunc(rows, func(r launcher.Row) bool { return r.ID == selected }))
+	key := m.pending
+	m.pending = ""
+	return m.launchKey(key)
 }
 
 // ShowScanning says that the first rows are slow to arrive because the tools are being scanned.
@@ -90,6 +94,9 @@ func (m *LauncherMenu) Update(msg tea.Msg) (Modal, tea.Cmd) {
 	}
 	switch pressed := key.String(); pressed {
 	case "esc":
+		if !m.loaded {
+			return nil, nil
+		}
 		return m, func() tea.Msg { return CloseModalMsg{} }
 	case "ctrl+c":
 		return m, tea.Quit
@@ -108,13 +115,21 @@ func (m *LauncherMenu) Update(msg tea.Msg) (Modal, tea.Cmd) {
 			return m, m.launch(m.rows[m.cursor])
 		}
 	default:
-		for _, row := range m.rows {
-			if row.Key != "" && row.Key == pressed {
-				return m, m.launch(row)
-			}
+		if !m.loaded && m.pending == "" && len(pressed) == 1 && strings.Contains(launcher.KeyAlphabet, pressed) {
+			m.pending = pressed
 		}
+		return m, m.launchKey(pressed)
 	}
 	return m, nil
+}
+
+func (m *LauncherMenu) launchKey(key string) tea.Cmd {
+	for _, row := range m.rows {
+		if row.Key != "" && row.Key == key {
+			return m.launch(row)
+		}
+	}
+	return nil
 }
 
 func (m *LauncherMenu) launch(row launcher.Row) tea.Cmd {
@@ -183,6 +198,9 @@ func (m *LauncherMenu) rowLine(i, width int) string {
 			if j := strings.Index(label, mark); j >= 0 && (at < 0 || j < at) {
 				at = j
 			}
+		}
+		if at < 0 && width >= 6 {
+			return marker + accent.Render("["+row.Key+"]") + text.Render(ansi.Truncate(" "+row.Name, width-5, "…"))
 		}
 	}
 	if at < 0 {

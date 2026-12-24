@@ -122,12 +122,11 @@ func firstMsg(t *testing.T, cmd tea.Cmd) tea.Msg {
 	return batch[0]()
 }
 
-// pressOpen presses o, then delivers the panel's message and the loaded rows.
+// pressOpen presses o, then delivers the loaded rows.
 func pressOpen(t *testing.T, m Model) (Model, *modal.LauncherMenu) {
 	t.Helper()
 	updated, cmd := m.Update(sendKey("o"))
-	m, cmd = step(t, updated.(Model), cmd)
-	m = feed(m, firstMsg(t, cmd))
+	m = feed(updated.(Model), firstMsg(t, cmd))
 	menu, ok := m.modal.(*modal.LauncherMenu)
 	if !ok {
 		t.Fatalf("modal = %T, want the launcher menu", m.modal)
@@ -162,25 +161,91 @@ func launchDone(t *testing.T, launch tea.Cmd) CommandDoneMsg {
 	return done
 }
 
+func TestLauncherMenu_Typeahead(t *testing.T) {
+	for _, tc := range []struct {
+		key, want string
+		cancel    bool
+	}{
+		{"q", "support", false},
+		{"z", "zed", false},
+		{"j", "", false},
+		{"q", "", true},
+	} {
+		t.Run(fmt.Sprintf("%s/cancel=%v", tc.key, tc.cancel), func(t *testing.T) {
+			svc := &stubLaunchers{
+				rows: []launcher.Row{zedRow, {ID: "support", Name: "Quick", Key: "q"}},
+				proc: func(id string, target launcher.Target) (launcher.Proc, error) {
+					return launcher.Proc{Name: id, Dir: target.Dir, Mode: launcher.Detach}, nil
+				},
+			}
+			m, started := launcherModel(t, svc)
+			opened, load := m.Update(sendKey("o"))
+			typed, cmd := opened.Update(sendKey(tc.key))
+			m = typed.(Model)
+			if cmd != nil || m.modal == nil || m.waitRefresh.closing || svc.loads != 0 {
+				t.Fatalf("o%s: modal=%T closing=%v command=%v loads=%d", tc.key, m.modal, m.waitRefresh.closing, cmd != nil, svc.loads)
+			}
+			if tc.cancel {
+				m = feed(m, sendKey("esc"))
+			}
+			loaded, choose := m.Update(firstMsg(t, load))
+			m = loaded.(Model)
+			if tc.want == "" {
+				if choose != nil || (m.modal == nil) != tc.cancel || len(svc.targets) != 0 {
+					t.Fatalf("modal=%T command=%v targets=%v", m.modal, choose != nil, svc.targets)
+				}
+				return
+			}
+			m, launch := step(t, m, choose)
+			launchDone(t, launch)
+			if m.modal != nil || len(*started) != 1 || (*started)[0].Name != tc.want || (*started)[0].Dir != m.tasksPanel.SelectedTask().Dir {
+				t.Fatalf("modal=%T started=%+v", m.modal, *started)
+			}
+		})
+	}
+}
+
+func TestLaunch_RemovedRexRescans(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	m, _ := launcherModel(t, &stubLaunchers{rows: []launcher.Row{rexRow}})
+	m, _ = pressOpen(t, m)
+	m, launch := pick(t, m, "x")
+	done := launchDone(t, launch)
+	m = feed(m, done)
+	out := ansi.Strip(m.outputPanel.View())
+	if !errors.Is(done.Err, exec.ErrNotFound) || !strings.Contains(out, exec.ErrNotFound.Error()) ||
+		strings.Count(out, "Next: ") != 1 || !strings.Contains(out, launcherRescanNext) {
+		t.Fatalf("err=%v output:\n%s", done.Err, out)
+	}
+}
+
+func TestLaunch_VisibleCause(t *testing.T) {
+	row := launcher.Row{ID: "support", Name: "Development Environment for the Production Support Queue", Key: "q"}
+	m, _ := launcherModel(t, &stubLaunchers{rows: []launcher.Row{row}, proc: openIn("support", launcher.Detach)})
+	m = sendWindowSize(m, 80, 24)
+	m.startDetached = func(launcher.Proc) error { return &exec.Error{Name: "support", Err: exec.ErrNotFound} }
+	m, _ = pressOpen(t, m)
+	m, launch := pick(t, m, "q")
+	m = feed(m, launchDone(t, launch))
+	if out := ansi.Strip(m.outputPanel.View()); !strings.Contains(out, exec.ErrNotFound.Error()) || !strings.Contains(out, launcherRescanNext) {
+		t.Fatalf("80x24:\n%s", out)
+	}
+}
+
 func TestLauncherMenu_OpensForTheSelectedTaskOrRelease(t *testing.T) {
 	for _, release := range []bool{false, true} {
 		svc := &stubLaunchers{rows: []launcher.Row{zedRow}}
 		m, _ := launcherModel(t, svc)
-		var want tea.Msg = panels.OpenLauncherMenuMsg{TaskID: "T-1", Dir: m.tasksPanel.SelectedTask().Dir}
+		want := modal.LauncherTarget{TaskID: "T-1", Dir: m.tasksPanel.SelectedTask().Dir}
 		if release {
 			m.setFocus(FocusReleases)
-			want = panels.OpenLauncherMenuMsg{ReleaseID: "rel-1", Dir: m.releasesPanel.SelectedRelease().Dir}
+			want = modal.LauncherTarget{ReleaseID: "rel-1", Dir: m.releasesPanel.SelectedRelease().Dir}
 		}
 
-		updated, cmd := m.Update(sendKey("o"))
-		if cmd == nil {
+		updated, load := m.Update(sendKey("o"))
+		if load == nil {
 			t.Fatalf("release=%v: o did nothing", release)
 		}
-		msg := cmd()
-		if msg != want {
-			t.Fatalf("release=%v: o emitted %#v, want %#v", release, msg, want)
-		}
-		updated, load := updated.(Model).Update(msg)
 		m = updated.(Model)
 		menu, ok := m.modal.(*modal.LauncherMenu)
 		if !ok || menu.Scanning() || svc.loads != 0 || m.opRunning {
@@ -189,14 +254,18 @@ func TestLauncherMenu_OpensForTheSelectedTaskOrRelease(t *testing.T) {
 		if feed(m, firstMsg(t, load)); menu.Scanning() || !slices.Equal(menu.Rows(), svc.rows) || svc.loads != 1 || svc.rescans != 0 {
 			t.Fatalf("release=%v: rows=%+v loads=%d rescans=%d", release, menu.Rows(), svc.loads, svc.rescans)
 		}
+		_, choose := menu.Update(sendKey("z"))
+		if got := choose().(modal.LaunchMsg).Target; got != want {
+			t.Fatalf("release=%v: target=%+v, want %+v", release, got, want)
+		}
 	}
 }
 
 func TestLauncherMenu_OnlyALoadThatIsStillRunningShowsScanning(t *testing.T) {
 	svc := &stubLaunchers{rows: []launcher.Row{zedRow}}
 	m, _ := launcherModel(t, svc)
-	updated, cmd := m.Update(sendKey("o"))
-	m, load := step(t, updated.(Model), cmd)
+	updated, load := m.Update(sendKey("o"))
+	m = updated.(Model)
 	menu := m.modal.(*modal.LauncherMenu)
 	if scheduled := load().(tea.BatchMsg); len(scheduled) != 2 {
 		t.Fatalf("open scheduled %d commands, want the load and the still-loading notice", len(scheduled))
@@ -220,11 +289,10 @@ func TestLauncherMenu_OnlyALoadThatIsStillRunningShowsScanning(t *testing.T) {
 func TestLauncherMenu_ReopenIgnoresPreviousLoad(t *testing.T) {
 	svc := &stubLaunchers{rows: []launcher.Row{zedRow}}
 	m, _ := launcherModel(t, svc)
-	updated, cmd := m.Update(sendKey("o"))
-	m, load := step(t, updated.(Model), cmd)
+	updated, load := m.Update(sendKey("o"))
+	m = updated.(Model)
 	late := firstMsg(t, load)
-	updated, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
-	m, _ = step(t, updated.(Model), cmd)
+	m = feed(m, sendKey("esc"))
 
 	svc.rows = []launcher.Row{rexRow}
 	m, menu := pressOpen(t, m)
@@ -846,7 +914,12 @@ func TestLauncherMenu_StaleSelectionIsIgnored(t *testing.T) {
 			if tc.focus == FocusReleases {
 				m = feed(m, tea.KeyPressMsg{Code: tea.KeyDown})
 			}
-			_, dispatch := m.Update(sendKey("o"))
+			var dispatch tea.Cmd
+			if tc.focus == FocusReleases {
+				_, dispatch = m.releasesPanel.Update(sendKey("o"))
+			} else {
+				_, dispatch = m.tasksPanel.Update(sendKey("o"))
+			}
 			if dispatch == nil {
 				t.Fatal("missing action")
 			}
@@ -909,8 +982,7 @@ func TestLaunchersLoaded_FailureClosesTheMenuAndReports(t *testing.T) {
 	m, _ := launcherModel(t, &stubLaunchers{loadErr: loadErr})
 
 	updated, cmd := m.Update(sendKey("o"))
-	m, cmd = step(t, updated.(Model), cmd)
-	m = feed(m, firstMsg(t, cmd))
+	m = feed(updated.(Model), firstMsg(t, cmd))
 	if out := m.outputPanel.RecentText(5); m.modal != nil || !strings.Contains(out, loadErr.Error()) || strings.Count(out, "Next: ") != 1 {
 		t.Fatalf("modal=%T, want a closed menu and a report with one next step:\n%s", m.modal, out)
 	}

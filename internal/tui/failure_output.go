@@ -334,7 +334,12 @@ func (m *Model) reportFailure(op string, err error, attrs ...slog.Attr) {
 	cause, next := m.failureNext(err)
 	m.logger.LogAttrs(context.Background(), slog.LevelError, "operation failed",
 		append([]slog.Attr{slog.String("op", op), slog.String("err", err.Error())}, attrs...)...)
-	m.outputPanel.AppendLine(op + " failed: " + cause)
+	line := op + " failed: " + cause
+	if errors.Is(err, errLauncherStart) {
+		// The viewport clips the right edge. Keep the unbounded launcher label last.
+		line = "Failed: " + cause + " — " + op
+	}
+	m.outputPanel.AppendLine(line)
 	m.outputPanel.AppendLine("Next: " + next)
 	m.noteFailure(err, nil)
 }

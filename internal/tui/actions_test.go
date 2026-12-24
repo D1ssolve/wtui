@@ -30,7 +30,7 @@ func actionFixtures(t *testing.T) []Model {
 		gitflow.BranchTypeHotfix:  {Prefixes: []string{"hotfix/"}},
 	}}
 	base := func(task domain.Task) Model {
-		m := newTestModelWithOptions(t, &mockManager{}, Options{ResolvedFlow: flow, Assistant: &fakeAssistant{}})
+		m := newTestModelWithOptions(t, &mockManager{}, Options{ResolvedFlow: flow, Assistant: &fakeAssistant{}, Launchers: &stubLaunchers{}})
 		m = sendWindowSize(m, 160, 50)
 		m.lazygitAvailable = true
 		m.servicesPanel.SetLazygitAvailable(true)
