@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/D1ssolve/wtui/internal/execerr"
+	"github.com/D1ssolve/wtui/internal/tui/modal"
 )
 
 func fakeRex(t *testing.T, sessions string, selectExit string) string {
@@ -53,7 +54,7 @@ func rexCalls(t *testing.T, record string) []string {
 func TestRexTaskCmd_SelectsExistingSessionWithoutCreating(t *testing.T) {
 	record := fakeRex(t, `[{"session_id":"session:other","label":"IN-2"},{"session_id":"session:existing","label":"IN-1"}]`, "0")
 
-	done := rexTaskCmd("IN-1", t.TempDir(), 7)().(CommandDoneMsg)
+	done := rexSessionCmd(modal.LauncherTarget{TaskID: "IN-1", Dir: t.TempDir()}, 7)().(CommandDoneMsg)
 
 	if done.Err != nil || done.Generation != 7 || done.Op != "Open Rex session for IN-1" {
 		t.Fatalf("done = %#v", done)
@@ -68,7 +69,7 @@ func TestRexTaskCmd_CreatesMissingSessionInTaskDirectory(t *testing.T) {
 	record := fakeRex(t, `[{"session_id":"session:other","label":"IN-2"}]`, "0")
 	dir := filepath.Join(t.TempDir(), "task dir")
 
-	if done := rexTaskCmd("IN-1", dir, 7)().(CommandDoneMsg); done.Err != nil {
+	if done := rexSessionCmd(modal.LauncherTarget{TaskID: "IN-1", Dir: dir}, 7)().(CommandDoneMsg); done.Err != nil {
 		t.Fatal(done.Err)
 	}
 	want := []string{"ls --json", "new IN-1 -c " + dir + " --window Shell --json", "do session.select session_id=session:created"}
@@ -81,7 +82,7 @@ func TestRexTaskCmd_ReportsRexFailureWithStderr(t *testing.T) {
 	fakeRex(t, `[]`, "3")
 	t.Setenv("WTUI_TEST_REX_SELECT_STDERR", "boom")
 
-	done := rexTaskCmd("IN-1", t.TempDir(), 7)().(CommandDoneMsg)
+	done := rexSessionCmd(modal.LauncherTarget{TaskID: "IN-1", Dir: t.TempDir()}, 7)().(CommandDoneMsg)
 
 	var execErr *execerr.ExecError
 	if !errors.As(done.Err, &execErr) || execErr.ExitCode != 3 || !strings.Contains(execErr.Stderr, "boom") || done.TaskID != "IN-1" {
@@ -92,7 +93,7 @@ func TestRexTaskCmd_ReportsRexFailureWithStderr(t *testing.T) {
 func TestRexTaskCmd_RemoteControlOff_ReportsHint(t *testing.T) {
 	fakeRex(t, `[]`, "3")
 
-	msg := rexTaskCmd("IN-1", t.TempDir(), 7)()
+	msg := rexSessionCmd(modal.LauncherTarget{TaskID: "IN-1", Dir: t.TempDir()}, 7)()
 	line, ok := msg.(OutputLineMsg)
 	if !ok || line.Line == "" || line.Next == nil {
 		t.Fatalf("message = %#v, want non-empty hint and completion command", msg)

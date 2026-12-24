@@ -13,27 +13,33 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/D1ssolve/wtui/internal/execerr"
+	"github.com/D1ssolve/wtui/internal/tui/modal"
 )
 
 var errRexRemoteControlOff = errors.New("Rex Remote Control is off")
 
-func rexTaskCmd(taskID, dir string, generation uint64) tea.Cmd {
+func rexSessionCmd(target modal.LauncherTarget, generation uint64) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		err := openRexSession(ctx, taskID, dir)
+		label := target.TaskID
+		if target.ReleaseID != "" {
+			// Task labels are single directory names, so they cannot contain a slash.
+			label = "release/" + target.ReleaseID
+		}
+		done := CommandDoneMsg{Generation: generation, Op: "Open Rex session for " + launchSubject(target), TaskID: target.TaskID}
+		err := openRexSession(ctx, label, target.Dir)
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 			err = launcherStartError{err}
 		}
 		if errors.Is(err, errRexRemoteControlOff) {
 			return OutputLineMsg{
-				Line: "Rex session " + taskID + " is ready; turn on Remote Control in Rex.app (Settings > General) to switch to it automatically",
-				Next: func() tea.Msg {
-					return CommandDoneMsg{Generation: generation, Op: "Open Rex session for " + taskID, TaskID: taskID}
-				},
+				Line: "Rex session " + label + " is ready; turn on Remote Control in Rex.app (Settings > General) to switch to it automatically",
+				Next: func() tea.Msg { return done },
 			}
 		}
-		return CommandDoneMsg{Generation: generation, Err: err, Op: "Open Rex session for " + taskID, TaskID: taskID}
+		done.Err = err
+		return done
 	}
 }
 

@@ -205,6 +205,77 @@ func TestLauncherMenu_Typeahead(t *testing.T) {
 	}
 }
 
+func TestLauncherMenu_FirstChoiceWins(t *testing.T) {
+	for _, tc := range []struct {
+		first, second, want string
+	}{
+		{"z", "enter", "/bin/zed"},
+		{"enter", "z", "/bin/code"},
+	} {
+		t.Run(tc.first, func(t *testing.T) {
+			m, starts := launcherModel(t, pathLaunchers(t.TempDir(), "code", map[string]bool{"code": true, "zed": true}))
+			m, menu := pressOpen(t, m)
+			selected, first := m.Update(sendKey(tc.first))
+			updated, second := selected.Update(sendKey(tc.second))
+			m = updated.(Model)
+			before := menu.View()
+			updated, arrow := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+			if arrow != nil || menu.View() != before {
+				t.Error("cursor changed after selection")
+			}
+			m = updated.(Model)
+			if first == nil || second != nil {
+				t.Errorf("choices dispatched: first=%v second=%v", first != nil, second != nil)
+			}
+			// Deliver the later choice first, before the original command returns.
+			for _, choice := range []tea.Cmd{second, first} {
+				if choice != nil {
+					var launch tea.Cmd
+					m, launch = step(t, m, choice)
+					if launch != nil {
+						m = feed(m, launchDone(t, launch))
+					}
+				}
+			}
+			if m.modal != nil || len(*starts) != 1 || (*starts)[0].Name != tc.want {
+				t.Fatalf("modal=%T starts=%+v want %s", m.modal, *starts, tc.want)
+			}
+		})
+	}
+}
+
+func TestLaunch_RexSameID(t *testing.T) {
+	const taskSession = `{"session_id":"session:task","label":"T-1"}`
+	record := fakeRex(t, `[`+taskSession+`]`, "0")
+	m, _ := launcherModel(t, &stubLaunchers{rows: []launcher.Row{rexRow}})
+	dir := t.TempDir()
+	m.releasesPanel.SetReleases([]domain.Release{{ID: "T-1", Dir: dir}})
+	open := func(focus FocusPanel, taskID string) {
+		t.Helper()
+		m.setFocus(focus)
+		m, _ = pressOpen(t, m)
+		var launch tea.Cmd
+		m, launch = pick(t, m, rexRow.Key)
+		done := launchDone(t, launch)
+		if done.Err != nil || done.TaskID != taskID {
+			t.Errorf("completion=%+v want taskID=%q", done, taskID)
+		}
+		m = feed(m, done)
+	}
+	open(FocusReleases, "")
+	t.Setenv("WTUI_TEST_REX_SESSIONS", `[`+taskSession+`,{"session_id":"session:created","label":"release/T-1"}]`)
+	open(FocusReleases, "")
+	open(FocusTasks, "T-1")
+	want := []string{
+		"ls --json", "new release/T-1 -c " + dir + " --window Shell --json", "do session.select session_id=session:created",
+		"ls --json", "do session.select session_id=session:created",
+		"ls --json", "do session.select session_id=session:task",
+	}
+	if got := rexCalls(t, record); !slices.Equal(got, want) {
+		t.Fatalf("calls=%q want %q", got, want)
+	}
+}
+
 func TestLaunch_RemovedRexRescans(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	m, _ := launcherModel(t, &stubLaunchers{rows: []launcher.Row{rexRow}})
@@ -782,6 +853,7 @@ func TestLaunch_RexRowUsesTheSessionFlow(t *testing.T) {
 		{name: "task with Remote Control off"},
 		{name: "release with Remote Control off", release: true},
 		{name: "task with another error", stderr: "boom", failed: true},
+		{name: "release with another error", release: true, stderr: "boom", failed: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			record := fakeRex(t, `[]`, "3")
@@ -790,10 +862,10 @@ func TestLaunch_RexRowUsesTheSessionFlow(t *testing.T) {
 			}
 			svc := &stubLaunchers{rows: []launcher.Row{zedRow, rexRow}, proc: openIn("/bin/zed", launcher.Detach)}
 			m, started := launcherModel(t, svc)
-			label, dir := "T-1", m.tasksPanel.SelectedTask().Dir
+			label, dir, taskID := "T-1", m.tasksPanel.SelectedTask().Dir, "T-1"
 			if tc.release {
 				m.setFocus(FocusReleases)
-				label, dir = "rel-1", m.releasesPanel.SelectedRelease().Dir
+				label, dir, taskID = "release/rel-1", m.releasesPanel.SelectedRelease().Dir, ""
 			}
 
 			m, _ = pressOpen(t, m)
@@ -812,8 +884,12 @@ func TestLaunch_RexRowUsesTheSessionFlow(t *testing.T) {
 			if !ok || (done.Err != nil) != tc.failed || done.Generation != m.operationGeneration {
 				t.Fatalf("completion = %#v, failure expected=%v", msg, tc.failed)
 			}
-			if m = feed(m, done); m.opRunning || (m.taskFailures[label] != nil) != tc.failed {
-				t.Fatalf("busy=%v failure=%+v, failure expected=%v", m.opRunning, m.taskFailures[label], tc.failed)
+			m = feed(m, done)
+			if done.TaskID != taskID || m.opRunning {
+				t.Fatalf("taskID=%q busy=%v", done.TaskID, m.opRunning)
+			}
+			if tc.release && len(m.taskFailures) != 0 || !tc.release && (m.taskFailures[taskID] != nil) != tc.failed {
+				t.Fatalf("taskID=%q busy=%v failures=%+v", done.TaskID, m.opRunning, m.taskFailures)
 			}
 
 			want := []string{"ls --json", "new " + label + " -c " + dir + " --window Shell --json", "do session.select session_id=session:created"}

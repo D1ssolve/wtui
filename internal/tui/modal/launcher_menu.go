@@ -46,6 +46,7 @@ type LauncherMenu struct {
 	loaded        bool
 	pending       string
 	pendingLaunch tea.Cmd
+	chosen        bool
 	scanning      bool
 	width         int
 	height        int
@@ -108,6 +109,11 @@ func (m *LauncherMenu) Update(msg tea.Msg) (Modal, tea.Cmd) {
 		return nil, nil
 	case "ctrl+c":
 		return m, tea.Quit
+	}
+	if m.chosen || m.pending != "" {
+		return m, nil
+	}
+	switch pressed {
 	case "ctrl+r":
 		if !m.loaded {
 			return m, nil
@@ -115,11 +121,6 @@ func (m *LauncherMenu) Update(msg tea.Msg) (Modal, tea.Cmd) {
 		// Keep the displayed bindings active until the new rows arrive.
 		m.loaded, m.scanning = false, true
 		return m, func() tea.Msg { return RescanLaunchersMsg{Menu: m} }
-	}
-	if m.pending != "" || m.pendingLaunch != nil {
-		return m, nil
-	}
-	switch pressed {
 	case "up":
 		m.cursor = max(m.cursor-1, 0)
 	case "down":
@@ -152,6 +153,8 @@ func (m *LauncherMenu) launchKey(key string) tea.Cmd {
 }
 
 func (m *LauncherMenu) launch(row launcher.Row) tea.Cmd {
+	// Claim the choice before returning the command: its message can arrive after more keys.
+	m.chosen = true
 	target := m.target
 	return func() tea.Msg { return LaunchMsg{Menu: m, Launcher: row, Target: target} }
 }
