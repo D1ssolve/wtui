@@ -34,6 +34,92 @@ func (g *closeDraftGit) ReadChanges(_ context.Context, repo, base, _ string) (gi
 
 type closeDraftProvider struct{ got ai.Request }
 
+type mixedDraftProvider map[ai.Purpose]map[string]string
+
+func (p mixedDraftProvider) Generate(_ context.Context, request ai.Request) (ai.Draft, error) {
+	p[request.Purpose] = make(map[string]string)
+	d := ai.Draft{Title: string(request.Purpose), Description: string(request.Purpose)}
+	for _, s := range request.Services {
+		p[request.Purpose][s.Name] = s.TargetBranch
+		d.Services = append(d.Services, ai.ServiceDraft{Name: s.Name, Bump: ai.BumpPatch, TagDescription: string(request.Purpose)})
+	}
+	return d, nil
+}
+
+type mixedDraftReader struct {
+	closeDraftGit
+	bases map[string]map[string]string
+}
+
+func (g *mixedDraftReader) ReadChanges(_ context.Context, repo, base, branch string) (git.ChangeContext, error) {
+	g.bases[filepath.Base(repo)][base] = branch
+	return git.ChangeContext{Commits: "abc change"}, nil
+}
+
+func TestMetadata_MixedCloseDraft(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		inherited bool
+		latest    bool
+	}{
+		{"sibling", false, false}, {"siblingLatest", false, true},
+		{"inherited", true, false}, {"inheritedLatest", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mgr := &flowManager{overrides: map[string]gitflow.TaskServiceOverride{"svc-b": {Into: "hotfix/x"}}}
+			m := serviceFlowModel(t, mgr)
+			plan := task.ClosePlan{TaskID: "T-1", BranchType: gitflow.BranchTypeFeature}
+			reader := &mixedDraftReader{bases: map[string]map[string]string{"svc-a": {}, "svc-b": {}}}
+			tagBase, version := mgr.global.ProductionBranch, "0.1.0"
+			if tc.latest {
+				reader.tags = []domain.TagInfo{{Name: "v1.4.0", IsSemver: true, Version: semver.MustParse("1.4.0")}}
+				tagBase, version = "refs/tags/v1.4.0", "1.4.1"
+			}
+			reviews := map[string]string{"svc-a": mgr.global.IntegrationBranch, "svc-b": "hotfix/x"}
+			tags := map[string]string{}
+			mgr.listServicesResult = nil
+			for _, s := range flowTestServices {
+				s.RepoPath = "/repos/" + s.Name
+				mgr.listServicesResult = append(mgr.listServicesResult, s)
+				target := reviews[s.Name]
+				row := task.ServiceClosePlan{ServiceName: s.Name, SourceBranch: s.Branch, CloseStrategy: gitflow.CloseStrategyReviewRequest,
+					ReviewTargets: []string{target}, ForgePlan: &task.ReviewRequestPlan{TargetBranch: target}}
+				if (s.Name == "svc-b") == tc.inherited {
+					row.TagPlan = &task.TagPlan{Version: "1.4.1", TagName: "v1.4.1"}
+					tags[s.Name] = tagBase
+				}
+				plan.Services = append(plan.Services, row)
+			}
+			provider := mixedDraftProvider{}
+			m.MetadataGenerator = task.NewMetadataGenerator(mgr, reader, provider, mgr.global)
+			m = feed(m, panels.PlanCloseTaskMsg{TaskID: plan.TaskID})
+			m = feed(m, ClosePlanReadyMsg{Generation: m.operationGeneration, Plan: plan})
+			updated, cmd := m.Update(tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
+			reply := cmd().(metadataGeneratedMsg)
+			if reply.err != nil {
+				t.Fatal(reply.err)
+			}
+			m = feed(updated.(Model), reply)
+			_, submit := m.modal.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			got := submit().(modal.SubmitCloseTaskMsg)
+			if !maps.Equal(provider[ai.PurposeMR], reviews) || !maps.Equal(provider[ai.PurposeTag], tags) ||
+				got.ReviewTitle != string(ai.PurposeMR) || got.ReviewDescription != string(ai.PurposeMR) {
+				t.Errorf("provider=%v submit=%+v", provider, got)
+			}
+			for name, base := range reviews {
+				if reader.bases[name][base] != "feature/T-1" {
+					t.Errorf("review reads=%v", reader.bases)
+				}
+			}
+			for name, base := range tags {
+				if reader.bases[name][base] != "feature/T-1" || got.TagMessages[name] != string(ai.PurposeTag) || got.TagVersions[name] != version {
+					t.Errorf("tag reads=%v submit=%+v", reader.bases, got)
+				}
+			}
+		})
+	}
+}
+
 func (p *closeDraftProvider) Generate(_ context.Context, request ai.Request) (ai.Draft, error) {
 	p.got = request
 	draft := ai.Draft{Title: "Draft title", Description: "Draft body"}

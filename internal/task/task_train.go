@@ -198,5 +198,5 @@ func (m *manager) inspectPinnedTaskTrain(ctx context.Context, svc domain.Service
 	default:
 		return fail(fmt.Errorf("recorded MR !%d is %s, not merged", pin.Number, mr.State))
 	}
-	return item
+	return m.checkOverrideDeliveryTarget(ctx, svc, item)
 }

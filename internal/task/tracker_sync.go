@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -17,12 +19,12 @@ var ErrTrackerNotConfigured = errors.New("tracker is not configured; add a track
 
 // A successful primary merge or selected-service close alone says nothing
 // about delivery of the other services in a chained task.
-func (m *manager) trackerDeliveryReady(ctx context.Context, taskID string, issue *domain.Issue) (bool, string) {
+func (m *manager) trackerDeliveryReady(ctx context.Context, taskID string, issue *domain.Issue) ([]domain.ServiceWorkflow, bool, string) {
 	if len(m.taskOverrides) == 0 || issue == nil || issue.Provider != domain.IssueJira {
-		return true, ""
+		return nil, true, ""
 	}
-	warn := func(reason string) (bool, string) {
-		return false, "[tracker] " + issue.Key + ": mr_merged skipped: " + reason + "; refresh workflow and retry"
+	warn := func(reason string) ([]domain.ServiceWorkflow, bool, string) {
+		return nil, false, "[tracker] " + issue.Key + ": mr_merged skipped: " + reason + "; refresh workflow and retry"
 	}
 	summary, err := m.TaskWorkflow(ctx, taskID)
 	if err != nil {
@@ -45,7 +47,51 @@ func (m *manager) trackerDeliveryReady(ctx context.Context, taskID string, issue
 			ready = false
 		}
 	}
-	return ready, ""
+	return summary.Services, ready, ""
+}
+
+// ListServices tolerates non-repository directories. A missing linked
+// worktree in a delivery snapshot, however, is not proof of its removal.
+func checkDeliveryServices(dir string, services []domain.Service, rows []domain.ServiceWorkflow) error {
+	listed := make(map[string]bool, len(services))
+	for _, svc := range services {
+		if svc.Stale || svc.Branch == "" || svc.RepoPath == "" {
+			return fmt.Errorf("cannot identify the branch of %s", svc.Name)
+		}
+		listed[svc.Name] = true
+	}
+	if rows != nil {
+		verified := make(map[string]bool, len(rows))
+		for _, row := range rows {
+			if !listed[row.ServiceName] {
+				return fmt.Errorf("cannot read service %s after delivery verification", row.ServiceName)
+			}
+			verified[row.ServiceName] = true
+		}
+		for name := range listed {
+			if !verified[name] {
+				return fmt.Errorf("delivery not verified for %s", name)
+			}
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || listed[entry.Name()] {
+			continue
+		}
+		info, err := os.Lstat(filepath.Join(dir, entry.Name(), ".git"))
+		if errors.Is(err, os.ErrNotExist) || (err == nil && info.IsDir()) {
+			continue // plain folder or standalone clone
+		}
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("cannot identify worktree %s", entry.Name())
+	}
+	return nil
 }
 
 // C and M hold the task lock through the receipt check and update. M supplies
@@ -59,7 +105,7 @@ func (m *manager) reportTaskDelivery(ctx context.Context, taskID string, service
 		return deferred(err)
 	}
 	issue := metadata.Issue
-	ready, warning := m.trackerDeliveryReady(ctx, taskID, issue)
+	rows, ready, warning := m.trackerDeliveryReady(ctx, taskID, issue)
 	if !ready || issue == nil || issue.Provider != domain.IssueJira || onMRMerged(m.cfg.Tracker.Transitions) == "" {
 		return ready, warning
 	}
@@ -68,6 +114,9 @@ func (m *manager) reportTaskDelivery(ctx context.Context, taskID string, service
 		if err != nil {
 			return deferred(err)
 		}
+	}
+	if err := checkDeliveryServices(m.taskDir(taskID), services, rows); err != nil {
+		return deferred(err)
 	}
 	var delivery []string
 	for _, svc := range services {
@@ -122,7 +171,10 @@ func (m *manager) syncTrackerDelivery(ctx context.Context, taskID string, issue 
 	if err != nil {
 		return failed(err)
 	}
-	if metadata.TrackerDelivery == key {
+	// Cleanup can retire part of a delivered task. Keep the full receipt:
+	// only a new service or a different head constitutes new work.
+	previous := strings.Split(metadata.TrackerDelivery, ",")
+	if !slices.ContainsFunc(delivery, func(head string) bool { return !slices.Contains(previous, head) }) {
 		return ""
 	}
 	if warning := reported(); warning != "" {

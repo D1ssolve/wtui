@@ -19,6 +19,9 @@ type MetadataRequest struct {
 	TaskIDs     []string
 	Title       string
 	Description string
+	// A mixed close can produce both outputs for the same service.
+	ReviewServices []string
+	TagServices    []string
 }
 
 type MetadataGenerator interface {
@@ -52,10 +55,49 @@ func (g *metadataGenerator) Generate(ctx context.Context, params MetadataRequest
 	default:
 		return ai.Draft{}, fmt.Errorf("unsupported metadata purpose %q", params.Purpose)
 	}
+	if params.Purpose == ai.PurposeTag && len(params.TaskIDs) == 1 && len(params.ReviewServices) > 0 {
+		flow, err := g.tasks.TaskFlow(ctx, params.TaskIDs[0])
+		if err != nil {
+			return ai.Draft{}, err
+		}
+		for _, name := range params.ReviewServices {
+			if _, ok := flow.TaskOverride(name); ok {
+				return g.mixedCloseDraft(ctx, params)
+			}
+		}
+	}
 	request, err := g.collect(ctx, params)
 	if err != nil {
 		return ai.Draft{}, err
 	}
+	return g.generate(ctx, request)
+}
+
+// One provider request has one purpose and one base per service. Collect
+// both comparisons before inference and apply only a complete pair.
+func (g *metadataGenerator) mixedCloseDraft(ctx context.Context, params MetadataRequest) (ai.Draft, error) {
+	tags, err := g.collectServices(ctx, params, params.TagServices)
+	if err != nil {
+		return ai.Draft{}, err
+	}
+	params.Purpose = ai.PurposeMR
+	reviews, err := g.collectServices(ctx, params, params.ReviewServices)
+	if err != nil {
+		return ai.Draft{}, err
+	}
+	draft, err := g.generate(ctx, tags)
+	if err != nil {
+		return ai.Draft{}, fmt.Errorf("tag draft: %w; edit the close fields manually", err)
+	}
+	review, err := g.generate(ctx, reviews)
+	if err != nil {
+		return ai.Draft{}, fmt.Errorf("review draft: %w; edit the close fields manually", err)
+	}
+	draft.Title, draft.Description = review.Title, review.Description
+	return draft, nil
+}
+
+func (g *metadataGenerator) generate(ctx context.Context, request ai.Request) (ai.Draft, error) {
 	if err := ctx.Err(); err != nil {
 		return ai.Draft{}, err
 	}
@@ -98,6 +140,10 @@ func (g *metadataGenerator) Generate(ctx context.Context, params MetadataRequest
 }
 
 func (g *metadataGenerator) collect(ctx context.Context, params MetadataRequest) (ai.Request, error) {
+	return g.collectServices(ctx, params, nil)
+}
+
+func (g *metadataGenerator) collectServices(ctx context.Context, params MetadataRequest, names []string) (ai.Request, error) {
 	request := ai.Request{Purpose: params.Purpose, Title: params.Title, Description: params.Description}
 	repositories := make(map[string]string)
 	seenBranches := make(map[string]bool)
@@ -134,6 +180,9 @@ func (g *metadataGenerator) collect(ctx context.Context, params MetadataRequest)
 			return ai.Request{}, fmt.Errorf("read task %s for AI: %w", taskID, err)
 		}
 		for _, service := range services {
+			if len(names) > 0 && !slices.Contains(names, service.Name) {
+				continue
+			}
 			if err := ctx.Err(); err != nil {
 				return ai.Request{}, err
 			}
@@ -184,6 +233,9 @@ func (g *metadataGenerator) collect(ctx context.Context, params MetadataRequest)
 				return ai.Request{}, err
 			}
 		}
+	}
+	if len(names) > 0 && len(request.Services) != len(names) {
+		return ai.Request{}, fmt.Errorf("close services changed; reopen the close preview")
 	}
 	if len(request.Services) == 0 {
 		return ai.Request{}, fmt.Errorf("select at least one task with available services before generating")

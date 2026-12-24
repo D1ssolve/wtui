@@ -67,12 +67,12 @@ func (pin trainCleanupPin) recheck(root string) ([]byte, error) {
 
 // Check before removing worktrees or branches: target ancestry alone can
 // reflect a replacement MR, while the saved train attempt is still pending.
-func (m *manager) verifyTaskTrainCleanup(ctx context.Context, plan TaskCleanupPlan) error {
-	data, err := plan.trainPin.recheck(m.taskDir(plan.preview.TaskID))
+func (m *manager) verifyTaskTrainCleanup(ctx context.Context, taskID string, approved trainCleanupPin) error {
+	data, err := approved.recheck(m.taskDir(taskID))
 	if err != nil {
 		return err
 	}
-	if plan.trainPin.info == nil {
+	if approved.info == nil {
 		return nil
 	}
 	pins, err := parseTaskTrainPins(data)

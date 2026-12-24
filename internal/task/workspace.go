@@ -115,17 +115,19 @@ func discoverServicesFromTaskDir(taskDir string) ([]domain.Service, error) {
 // Task directory cleanup removes it last, so a failed removal keeps the proof.
 const emptyTaskMarkerFileName = ".wtui-empty"
 
-func removeGeneratedTaskFiles(taskDir, taskID string) error {
-	paths := []string{
+func generatedTaskFiles(taskDir, taskID string) []string {
+	return []string{
 		filepath.Join(taskDir, taskID+".code-workspace"),
 		filepath.Join(taskDir, taskID+".sln"),
 		filepath.Join(taskDir, closePostActionsProofFileName),
 		filepath.Join(taskDir, taskFlowFileName),
 		filepath.Join(taskDir, taskMetadataFileName),
 	}
+}
 
+func removeGeneratedTaskFiles(taskDir, taskID string) error {
 	var removeErrs []error
-	for _, path := range paths {
+	for _, path := range generatedTaskFiles(taskDir, taskID) {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			removeErrs = append(removeErrs, fmt.Errorf("workspace: remove generated file %s: %w", path, err))
 		}
