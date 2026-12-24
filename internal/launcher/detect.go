@@ -23,7 +23,13 @@ func SystemEnv() Env {
 	home, _ := os.UserHomeDir()
 	return Env{GOOS: runtime.GOOS, Home: home, LookPath: exec.LookPath, Glob: filepath.Glob, Exists: func(p string) bool {
 		info, err := os.Stat(p)
-		return err == nil && info.IsDir()
+		if err != nil {
+			return false
+		}
+		if strings.HasSuffix(p, ".app") {
+			return info.IsDir()
+		}
+		return info.Mode().IsRegular()
 	}}
 }
 
@@ -70,6 +76,13 @@ func (env Env) find(e Entry) (Found, bool) {
 	if env.GOOS == "darwin" {
 		for _, app := range e.MacApps {
 			if p := env.bundle(e.ID, app); p != "" {
+				if e.Kind == KindRex {
+					// Rex.app is the GUI; its session CLI lives under the user's server installation.
+					p = path.Join(env.Home, "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex")
+					if env.Home == "" || !env.Exists(p) {
+						return Found{}, false
+					}
+				}
 				return Found{ID: e.ID, Path: p, Via: "app"}, true
 			}
 		}

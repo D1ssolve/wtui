@@ -67,6 +67,6 @@ func Catalog() []Entry {
 		{"windows-terminal", "Windows Terminal", KindTerminal, []string{"wt"}, nil, directory("-d")},
 		{"gnome-terminal", "GNOME Terminal", KindTerminal, []string{"gnome-terminal"}, nil, workingDirectory},
 		{"konsole", "Konsole", KindTerminal, []string{"konsole"}, nil, directory("--workdir")},
-		{"rex", "Rex", KindRex, []string{"rex"}, nil, nil},
+		{"rex", "Rex", KindRex, []string{"rex"}, []string{"Rex.app"}, nil},
 	}
 }
