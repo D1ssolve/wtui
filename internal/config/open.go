@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -28,36 +29,80 @@ const dirPlaceholder = "{dir}"
 
 var openIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
-// Check shapes before typed decoding drops null tools or converts numeric pins to strings.
+var (
+	errOpenMapping = errors.New("expected a mapping")
+	errOpenList    = errors.New("expected a list")
+	errOpenString  = errors.New("expected a string")
+)
+
+type openFieldError struct {
+	Path string
+	Err  error
+}
+
+func (e *openFieldError) Error() string { return e.Path + ": " + e.Err.Error() }
+func (e *openFieldError) Unwrap() error { return e.Err }
+
+// Check shapes before typed decoding drops null entries or converts numbers to strings.
 func (o *OpenConfig) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind != yaml.MappingNode {
+		return &openFieldError{"open", errOpenMapping}
+	}
 	for _, field := range mappingPairs(node, "open") {
 		value := resolve(field.value)
 		switch field.name {
 		case "keys":
+			if value.Kind != yaml.MappingNode {
+				return &openFieldError{"open.keys", errOpenMapping}
+			}
 			for _, pin := range mappingPairs(value, "open.keys") {
-				key := resolve(pin.value)
-				if key.Kind != yaml.ScalarNode || key.ShortTag() != "!!str" {
-					return fmt.Errorf("open.keys.%s: expected a string (quote digits): %w", pin.name, launcher.ErrInvalidKey)
+				if !openString(pin.value) {
+					return &openFieldError{joinKey("open.keys", pin.name), fmt.Errorf("expected a string (quote digits): %w", launcher.ErrInvalidKey)}
 				}
 			}
 		case "tools":
 			if value.Kind != yaml.SequenceNode {
-				return fmt.Errorf("open.tools: expected a list")
+				return &openFieldError{"open.tools", errOpenList}
 			}
 			for i, item := range value.Content {
-				if resolve(item).Kind != yaml.MappingNode {
-					return fmt.Errorf("open.tools[%d]: id, name and command are required", i)
-				}
-				for _, attr := range mappingPairs(item, fmt.Sprintf("open.tools[%d]", i)) {
-					if attr.name == "args" && resolve(attr.value).Kind != yaml.SequenceNode {
-						return fmt.Errorf("open.tools[%d].args: expected a list", i)
-					}
+				if err := checkOpenTool(resolve(item), fmt.Sprintf("open.tools[%d]", i)); err != nil {
+					return err
 				}
 			}
 		}
 	}
 	type plain OpenConfig
 	return node.Decode((*plain)(o))
+}
+
+func checkOpenTool(node *yaml.Node, path string) error {
+	if node.Kind != yaml.MappingNode {
+		return &openFieldError{path, errOpenMapping}
+	}
+	for _, attr := range mappingPairs(node, path) {
+		field := joinKey(path, attr.name)
+		if attr.name != "args" {
+			if !openString(attr.value) {
+				return &openFieldError{field, errOpenString}
+			}
+			continue
+		}
+		args := resolve(attr.value)
+		if args.Kind != yaml.SequenceNode {
+			return &openFieldError{field, errOpenList}
+		}
+		for i, arg := range args.Content {
+			if !openString(arg) {
+				return &openFieldError{fmt.Sprintf("%s[%d]", field, i), errOpenString}
+			}
+		}
+	}
+	return nil
+}
+
+func openString(node *yaml.Node) bool {
+	node = resolve(node)
+	return node.Kind == yaml.ScalarNode && node.ShortTag() == "!!str"
 }
 
 func (c *Config) effectiveOpen() error {

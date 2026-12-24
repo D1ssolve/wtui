@@ -127,6 +127,14 @@ func parseConfig(path string, data []byte) (*Config, error) {
 	if err := walk.err(); err != nil {
 		return nil, fmt.Errorf("config: %s: %w", path, err)
 	}
+	// An explicit null bypasses UnmarshalYAML on a pointer field.
+	if len(doc.Content) > 0 {
+		for _, field := range mappingPairs(doc.Content[0], "") {
+			if field.name == "open" && resolve(field.value).ShortTag() == "!!null" {
+				return nil, fmt.Errorf("config: parse %s: %w", path, &openFieldError{"open", errOpenMapping})
+			}
+		}
+	}
 
 	// Pre-filled blocks keep their defaults for fields a partial YAML block omits.
 	cfg.Tag, cfg.Validation, cfg.Close, cfg.Prune = defaultTag(), defaultValidation(), defaultClose(), defaultPrune()
