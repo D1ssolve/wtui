@@ -79,6 +79,18 @@ func TestOpenConfig_MalformedField(t *testing.T) {
 		{"open.tools[1].mode", tool + "mode: %s}]}", errOpenString, []string{"false", "[detach]", "{}", "null"}},
 		{"open.tools[1].args", tool + "args: %s}]}", errOpenList, []string{"wrong", "{}", "null"}},
 		{"open.tools[1].args[1]", tool + "args: [--flag, %s]}]}", errOpenString, []string{"true", "[wrong]", "{}", "null"}},
+		{"open", "open: {<<: %s}", errOpenMapping, []string{"other", "!!null {}"}},
+		{"open.keys", "x-src: &s %s\nopen: {keys: {<<: *s}}", errOpenMapping, []string{"nope", "[{zed: z}]", "{<<: null}", "!!null {zed: z}"}},
+		{"open.keys", "open: {keys: {<<: %s}}", errOpenMapping, []string{"[{zed: z}, null]", "!!null [{zed: z}]"}},
+		{"open.tools[1]", tool + "<<: %s}]}", errOpenMapping, []string{"null", "[{}, nope]"}},
+		{"open", "open: %s", errOpenMapping, []string{"!!null {}", "!!str {}"}},
+		{"open.keys", "open: {keys: %s}", errOpenMapping, []string{"!!null {zed: z}"}},
+		{"open.tools", "open: {tools: %s}", errOpenList, []string{"!!null []", "!!map []"}},
+		{"open.tools[1]", tools + "%s]}", errOpenMapping, []string{"!!null {id: two, name: Two, command: two}"}},
+		{"open.tools[1].args", tool + "args: %s}]}", errOpenList, []string{"!!null [--new]"}},
+		{"open.tools[1].args", "x-src: &s %s\n" + tool + "<<: {args: *s}}]}", errOpenList, []string{"!!null []"}},
+		{"open.tools[1].args[1]", tool + "args: [--flag, %s]}]}", errOpenString, []string{"!!null text"}},
+		{"open.keys.zed", "open: {keys: {zed: %s}}", launcher.ErrInvalidKey, []string{"!!null z"}},
 	} {
 		for _, value := range tc.invalid {
 			t.Run(tc.path+"/"+value, func(t *testing.T) {

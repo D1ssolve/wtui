@@ -43,29 +43,44 @@ type openFieldError struct {
 func (e *openFieldError) Error() string { return e.Path + ": " + e.Err.Error() }
 func (e *openFieldError) Unwrap() error { return e.Err }
 
+func openMapping(node *yaml.Node, path string) ([]keyPair, error) {
+	node = resolve(node)
+	pairs, ok := collectPairs(node, path, map[*yaml.Node]bool{})
+	if !ok {
+		err := errOpenMapping
+		if node.Kind == yaml.MappingNode && node.ShortTag() == "!!map" {
+			err = fmt.Errorf("merge (<<): %w or a list of mappings", err)
+		}
+		return nil, &openFieldError{path, err}
+	}
+	return pairs, nil
+}
+
 // Check shapes before typed decoding drops null entries or converts numbers to strings.
 func (o *OpenConfig) UnmarshalYAML(node *yaml.Node) error {
-	if node.Kind != yaml.MappingNode {
-		return &openFieldError{"open", errOpenMapping}
+	fields, err := openMapping(node, "open")
+	if err != nil {
+		return err
 	}
-	for _, field := range mappingPairs(node, "open") {
+	for _, field := range fields {
 		value := resolve(field.value)
 		switch field.name {
 		case "keys":
-			if value.Kind != yaml.MappingNode {
-				return &openFieldError{"open.keys", errOpenMapping}
+			pins, err := openMapping(value, "open.keys")
+			if err != nil {
+				return err
 			}
-			for _, pin := range mappingPairs(value, "open.keys") {
+			for _, pin := range pins {
 				if !openString(pin.value) {
 					return &openFieldError{joinKey("open.keys", pin.name), fmt.Errorf("expected a string (quote digits): %w", launcher.ErrInvalidKey)}
 				}
 			}
 		case "tools":
-			if value.Kind != yaml.SequenceNode {
+			if !isSequence(value) {
 				return &openFieldError{"open.tools", errOpenList}
 			}
 			for i, item := range value.Content {
-				if err := checkOpenTool(resolve(item), fmt.Sprintf("open.tools[%d]", i)); err != nil {
+				if err := checkOpenTool(item, fmt.Sprintf("open.tools[%d]", i)); err != nil {
 					return err
 				}
 			}
@@ -76,10 +91,11 @@ func (o *OpenConfig) UnmarshalYAML(node *yaml.Node) error {
 }
 
 func checkOpenTool(node *yaml.Node, path string) error {
-	if node.Kind != yaml.MappingNode {
-		return &openFieldError{path, errOpenMapping}
+	attrs, err := openMapping(node, path)
+	if err != nil {
+		return err
 	}
-	for _, attr := range mappingPairs(node, path) {
+	for _, attr := range attrs {
 		field := joinKey(path, attr.name)
 		if attr.name != "args" {
 			if !openString(attr.value) {
@@ -88,7 +104,7 @@ func checkOpenTool(node *yaml.Node, path string) error {
 			continue
 		}
 		args := resolve(attr.value)
-		if args.Kind != yaml.SequenceNode {
+		if !isSequence(args) {
 			return &openFieldError{field, errOpenList}
 		}
 		for i, arg := range args.Content {
