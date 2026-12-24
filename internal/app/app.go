@@ -13,6 +13,8 @@ import (
 	"github.com/D1ssolve/wtui/internal/forge"
 	"github.com/D1ssolve/wtui/internal/git"
 	"github.com/D1ssolve/wtui/internal/gitflow"
+	"github.com/D1ssolve/wtui/internal/launcher"
+	"github.com/D1ssolve/wtui/internal/logutil"
 	"github.com/D1ssolve/wtui/internal/sln"
 	"github.com/D1ssolve/wtui/internal/task"
 	"github.com/D1ssolve/wtui/internal/validation"
@@ -23,6 +25,7 @@ type Dependencies struct {
 	MetadataGenerator task.MetadataGenerator
 	Assistant         ai.Assistant
 	ResolvedFlow      *gitflow.ResolvedGitFlow
+	Launchers         *launcher.Service
 	LazygitAvailable  bool
 	GlabAvailable     bool
 	GhAvailable       bool
@@ -51,9 +54,14 @@ func BuildDependencies(cfg *config.Config, logger *slog.Logger) (Dependencies, e
 		MetadataGenerator: task.NewMetadataGenerator(manager, gitClient, provider, resolvedFlow),
 		Assistant:         provider,
 		ResolvedFlow:      resolvedFlow,
-		LazygitAvailable:  lazygitErr == nil,
-		GlabAvailable:     glabAvailable,
-		GhAvailable:       ghAvailable,
+		Launchers: launcher.NewService(launcher.Options{
+			Env:      launcher.SystemEnv(),
+			StateDir: logutil.XDGStateDir("wtui"),
+			Editor:   cfg.Editor,
+		}),
+		LazygitAvailable: lazygitErr == nil,
+		GlabAvailable:    glabAvailable,
+		GhAvailable:      ghAvailable,
 	}, nil
 }
 
