@@ -45,7 +45,8 @@ func (e *openFieldError) Unwrap() error { return e.Err }
 
 func openMapping(node *yaml.Node, path string) ([]keyPair, error) {
 	node = resolve(node)
-	pairs, ok := collectPairs(node, path, map[*yaml.Node]bool{})
+	// A launcher ID may have only one pin, even across merge sources.
+	pairs, ok := collectPairs(node, path, map[*yaml.Node]bool{}, path == "open.keys")
 	if !ok {
 		err := errOpenMapping
 		if node.Kind == yaml.MappingNode && node.ShortTag() == "!!map" {
@@ -70,7 +71,12 @@ func (o *OpenConfig) UnmarshalYAML(node *yaml.Node) error {
 			if err != nil {
 				return err
 			}
+			seen := make(map[string]bool, len(pins))
 			for _, pin := range pins {
+				if seen[pin.name] {
+					return &openFieldError{joinKey("open.keys", pin.name), launcher.ErrDuplicateID}
+				}
+				seen[pin.name] = true
 				if !openString(pin.value) {
 					return &openFieldError{joinKey("open.keys", pin.name), fmt.Errorf("expected a string (quote digits): %w", launcher.ErrInvalidKey)}
 				}

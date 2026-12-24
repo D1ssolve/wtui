@@ -179,7 +179,7 @@ func resolve(node *yaml.Node) *yaml.Node {
 // merge sources over later. A key keeps the position where it is written, inside the anchored
 // mapping for merged keys. path names the mapping in unsupported-key errors.
 func mappingPairs(node *yaml.Node, path string) []keyPair {
-	pairs, _ := collectPairs(resolve(node), path, map[*yaml.Node]bool{})
+	pairs, _ := collectPairs(resolve(node), path, map[*yaml.Node]bool{}, false)
 	return pairs
 }
 
@@ -189,7 +189,7 @@ func isSequence(node *yaml.Node) bool {
 
 // Keep collecting keys for diagnostics even if a merge source is invalid.
 // The second result lets shape checks distinguish a bad merge from an empty map.
-func collectPairs(node *yaml.Node, path string, open map[*yaml.Node]bool) ([]keyPair, bool) {
+func collectPairs(node *yaml.Node, path string, open map[*yaml.Node]bool, keepShadowed bool) ([]keyPair, bool) {
 	if node.Kind != yaml.MappingNode || open[node] {
 		return nil, false
 	}
@@ -207,7 +207,7 @@ func collectPairs(node *yaml.Node, path string, open map[*yaml.Node]bool) ([]key
 				sources = sources[0].Content
 			}
 			for _, source := range sources {
-				entries, ok := collectPairs(resolve(source), path, open)
+				entries, ok := collectPairs(resolve(source), path, open, keepShadowed)
 				valid = valid && ok
 				merged = append(merged, entries...)
 			}
@@ -220,6 +220,9 @@ func collectPairs(node *yaml.Node, path string, open map[*yaml.Node]bool) ([]key
 			pair.err = unsupportedKey(key, path)
 		}
 		pairs = append(pairs, pair)
+	}
+	if keepShadowed {
+		return append(pairs, merged...), valid
 	}
 	seen := map[string]bool{}
 	for _, p := range pairs {
