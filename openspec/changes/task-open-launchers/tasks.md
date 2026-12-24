@@ -20,8 +20,8 @@
 
 ## 4. gitflow: reserved event keys
 
-- [ ] 4.1 Add `o` to and remove `O`, `R` from `reservedReleaseKeys` and `reservedTaskKeys`; verify a machine test where an event on `o` fails with the reserved-key error and one on `R` compiles, in both scopes
-- [ ] 4.2 Update the reserved-key lists in `docs/configuration.md`; verify `wtui flow` output in an existing describe test lists `o` and not `O`/`R`
+- [x] 4.1 Add `o` to and remove `O`, `R` from `reservedReleaseKeys` and `reservedTaskKeys`; verify a machine test where an event on `o` fails with the reserved-key error and one on `R` compiles, in both scopes
+- [x] 4.2 Update the reserved-key lists in `docs/configuration.md`; verify `wtui flow` output in an existing describe test lists `o` and not `O`/`R`
 
 ## 5. tui: the `o` menu
 

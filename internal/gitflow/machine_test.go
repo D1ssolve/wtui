@@ -216,6 +216,9 @@ func TestResolve_ReleaseMachineErrors(t *testing.T) {
 		{"run loop", wrap("        start: {wait: manual, on: {go: {key: F, to: a}, end: {key: Y, to: done}}}\n        a: {run: [{hook: {command: x}}], next: b}\n        b: {run: [{hook: {command: y}}], next: a}\n" + done), "without a manual wait state"},
 		{"two kinds", wrap("        cut: {run: [{cut_branch: {from: integration}}], wait: manual, next: done}\n" + done), "exactly one of run, wait or final"},
 		{"reserved key", wrap(cut + "        done: {wait: manual, on: {go: {key: N, to: end}}}\n        end: {final: released}\n"), "already bound by wtui"},
+		{"launcher key", wrap(cut + "        done: {wait: manual, on: {go: {key: o, to: end}}}\n        end: {final: released}\n"), "already bound by wtui"},
+		{"freed uppercase O", wrap(cut + "        done: {wait: manual, on: {go: {key: O, to: end}}}\n        end: {final: released}\n"), ""},
+		{"freed uppercase R", wrap(cut + "        done: {wait: manual, on: {go: {key: R, to: end}}}\n        end: {final: released}\n"), ""},
 		{"duplicate key", wrap(cut + "        done: {wait: manual, on: {a: {key: F, to: end}, b: {key: F, to: end}}}\n        end: {final: released}\n"), "already used by event a"},
 		{"manual without events", wrap(cut + "        done: {wait: manual}\n"), "needs at least one event"},
 		{"manual with next", wrap(cut + "        done: {wait: manual, next: cut, on: {go: {key: F, to: cut}}}\n"), "leaves only through its events"},
@@ -244,6 +247,12 @@ func TestResolve_ReleaseMachineErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, err := resolveYAML(t, tc.src)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("Resolve error: %v", err)
+				}
+				return
+			}
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error = %v, want containing %q", err, tc.want)
 			}

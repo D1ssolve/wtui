@@ -441,7 +441,7 @@ Each state has exactly one of:
 | `wait: ci_green` or `{ci_green: <branch>}` | Waits for green CI on the current remote head of every service (default: the release branch). While the waiting release or task is selected in its own panel, wtui checks about every 30 seconds and reports changes in OUTPUT. Press `F` to re-check and continue; the timer never advances the workflow. |
 | `final: released` or `final: rejected` | Ends the release. |
 
-Common keys: `label` (shown in the workflow strip), `next`, `on_error`, and `on` for events. An event is `{key, to, label, when, action}`: `key` is one character or `ctrl+<char>` and must not be one wtui already uses in the Releases panel (`j k g G h l N d x D P O R r q ? : , . / f L W E 0 1 2 3`, `Ctrl+R`, `Ctrl+P`); `when: ci_green` keeps the key disabled until CI is green. `M` belongs to the `merge_reviews` event, which has no `to`: the wait moves on through `next` once every review is merged. Loops must pass through a manual wait, because run states and `review_merged` / `ci_green` waits advance on their own. `F` advances: it fires the state's `F` event, or re-checks a `review_merged` / `ci_green` wait.
+Common keys: `label` (shown in the workflow strip), `next`, `on_error`, and `on` for events. An event is `{key, to, label, when, action}`: `key` is one character or `ctrl+<char>` and must not be one wtui already uses in the Releases panel (`j k g G h l N d x D P o r q ? : , . / f L W E 0 1 2 3`, `Ctrl+R`, `Ctrl+P`); `when: ci_green` keeps the key disabled until CI is green. `M` belongs to the `merge_reviews` event, which has no `to`: the wait moves on through `next` once every review is merged. Loops must pass through a manual wait, because run states and `review_merged` / `ci_green` waits advance on their own. `F` advances: it fires the state's `F` event, or re-checks a `review_merged` / `ci_green` wait.
 
 Actions inside `run`:
 
@@ -497,7 +497,7 @@ workflow:
 
 - The `close` event (key `C`, needs `to`) opens the usual close confirmation and moves on only after the close succeeded. `M` merges only in a `review_merged` wait with a `merge_reviews` event. Elsewhere both keys explain which keys the current state offers.
 - Run states take `hook` (environment `WTUI_TASK_ID`, `WTUI_STATE`, `WTUI_SERVICE`, `WTUI_BRANCH`, `WTUI_REPO`, `WTUI_WORKTREE`, run in each service worktree) and `pipeline` (default `on: task`, the task branch). `ci_green` waits default to the task branch too. Hooks run again each time the state is entered; a retry (`F`) skips services whose hook already succeeded.
-- Event keys must not be ones the Tasks or Services panels use (`a c d D H i I m O P R S T v V X` and the global keys).
+- Event keys must not be ones the Tasks or Services panels use (`a c d D H i I m o P S T v V X` and the global keys).
 - The position is stored in `.wtui-task-flow.json` in the task directory and removed by cleanup. If the type's machine changes while a task is in progress, wtui stops and says how to restart its workflow.
 
 GitLab Flow with environment branches, without release branches:
