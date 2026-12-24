@@ -2,9 +2,9 @@
 
 ## 1. launcher: catalog, letter assignment and launch commands
 
-- [ ] 1.1 Add `internal/launcher` with `Entry`, `Target`, `Proc` (`Detach`/`Foreground`) and the built-in catalog from design D2; verify a table test that every entry has a unique id, a name and at least one of `Commands` / `MacApps`
-- [ ] 1.2 Implement `Assign` exactly as design D4 (pins, stored keys, four passes, overflow, reserved menu keys); verify table tests for first letter, the Cursor/Claude/Code collision, a new tool listed first, a removed tool, a pin that displaces a stored key, an absent pinned id, >36 launchers, non-ASCII and digit-leading names, duplicate ids and duplicate/invalid/reserved pins (errors checked with `errors.Is`)
-- [ ] 1.3 Implement the per-entry open command for task and release targets (workspace for the VS Code family, `-n` for Zed, `.sln` for Rider, cwd flags for terminals, `open -na`/`open -a`/`warp://` on macOS app-only); verify a table test of `Proc` name/args/dir per entry, OS and target kind
+- [x] 1.1 Add `internal/launcher` with `Entry`, `Target`, `Proc` (`Detach`/`Foreground`) and the built-in catalog from design D2; verify a table test that every entry has a unique id, a name and at least one of `Commands` / `MacApps`
+- [x] 1.2 Implement `Assign` exactly as design D4 (pins, stored keys, four passes, overflow, reserved menu keys); verify table tests for first letter, the Cursor/Claude/Code collision, a new tool listed first, a removed tool, a pin that displaces a stored key, an absent pinned id, >36 launchers, non-ASCII and digit-leading names, duplicate ids and duplicate/invalid/reserved pins (errors checked with `errors.Is`)
+- [x] 1.3 Implement the per-entry open command for task and release targets (workspace for the VS Code family, `-n` for Zed, `.sln` for Rider, cwd flags for terminals, `open -na`/`open -a`/`warp://` on macOS app-only); verify a table test of `Proc` name/args/dir per entry, OS and target kind
 
 ## 2. launcher: detection and the state file
 
