@@ -111,13 +111,10 @@ func (p ReleasesPanel) Update(msg tea.Msg) (ReleasesPanel, tea.Cmd) {
 			return p, nil
 		case "N":
 			return p, func() tea.Msg { return OpenCreateReleaseDialogMsg{} }
-		case "O", "R":
+		case "o":
 			if selected := p.SelectedRelease(); selected != nil {
 				id, dir := selected.ID, selected.Dir
-				if msg.String() == "R" {
-					return p, func() tea.Msg { return OpenReleaseRiderMsg{ReleaseID: id, ReleaseDir: dir} }
-				}
-				return p, func() tea.Msg { return OpenReleaseEditorMsg{ReleaseID: id, ReleaseDir: dir} }
+				return p, func() tea.Msg { return OpenLauncherMenuMsg{ReleaseID: id, Dir: dir} }
 			}
 		case "d":
 			if selected := p.SelectedRelease(); selected != nil {

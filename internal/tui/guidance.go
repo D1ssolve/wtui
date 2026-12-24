@@ -110,6 +110,8 @@ func kindAction(err error, at guidanceContext, condensed bool) string {
 		return "Press r to refresh and check what was saved."
 	case errors.Is(err, context.DeadlineExceeded):
 		return "Check the network connection and the remote host, then retry."
+	case errors.Is(err, errLauncherStart):
+		return launcherRescanNext
 	case errors.As(err, &missingTool) && errors.Is(missingTool.Err, exec.ErrNotFound):
 		return "Install " + filepath.Base(missingTool.Name) + " or add it to PATH, then retry."
 	case errors.Is(err, forge.ErrForgeUnavailable) || errors.As(err, &forgeErr) && forgeErr.Category == forge.ErrCategoryNotInstalled:

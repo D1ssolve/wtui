@@ -170,6 +170,8 @@ func (m *Model) attribute(msg tea.Msg) taskOp {
 		return m.own(msg.TaskID, lazygitOp(msg.ServiceName), msg.ServiceName)
 	case panels.OpenServiceFlowDialogMsg:
 		return m.own(msg.TaskID, openServiceFlowOp(msg.ServiceName), msg.ServiceName)
+	case modal.LaunchMsg:
+		return m.own(msg.Target.TaskID, launchOp(msg), "")
 	// Background reads of one task; a superseded read is stale.
 	case TaskWorkflowLoadedMsg:
 		op := m.own(msg.TaskID, loadTaskWorkflowOp, "")

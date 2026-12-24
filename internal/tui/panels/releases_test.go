@@ -38,17 +38,17 @@ func TestReleasesPanel_FolderActions_SelectedReleaseAllStatuses(t *testing.T) {
 			p.SetFocused(true)
 			p.SetReleases([]domain.Release{{ID: "first", Dir: "/first"}, {ID: "selected", Dir: "/release folder", Status: status}})
 			p, _ = p.Update(sendKey("j"))
-			for _, key := range []string{"O", "R"} {
-				_, cmd := p.Update(sendKey(key))
-				if cmd == nil {
-					t.Fatalf("%s: missing action", key)
-				}
-				var want tea.Msg = OpenReleaseEditorMsg{ReleaseID: "selected", ReleaseDir: "/release folder"}
-				if key == "R" {
-					want = OpenReleaseRiderMsg{ReleaseID: "selected", ReleaseDir: "/release folder"}
-				}
-				if got := cmd(); got != want {
-					t.Fatalf("%s: got %#v, want %#v", key, got, want)
+			_, cmd := p.Update(sendKey("o"))
+			if cmd == nil {
+				t.Fatal("o: missing action")
+			}
+			var want tea.Msg = OpenLauncherMenuMsg{ReleaseID: "selected", Dir: "/release folder"}
+			if got := cmd(); got != want {
+				t.Fatalf("o: got %#v, want %#v", got, want)
+			}
+			for _, key := range []string{"O", "R", "t"} {
+				if _, cmd := p.Update(sendKey(key)); cmd != nil {
+					t.Fatalf("%s: removed key emitted %#v", key, cmd())
 				}
 			}
 		})
@@ -66,7 +66,7 @@ func TestReleasesPanel_FolderActions_EmptyOrUnfocused(t *testing.T) {
 			if populated {
 				p.SetReleases([]domain.Release{{ID: "rel", Dir: "/rel"}})
 			}
-			for _, key := range []string{"O", "R"} {
+			for _, key := range []string{"o", "O", "R"} {
 				if _, cmd := p.Update(sendKey(key)); cmd != nil {
 					t.Fatalf("%s emitted action: focused=%v populated=%v", key, focused, populated)
 				}

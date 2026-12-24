@@ -25,10 +25,10 @@
 
 ## 5. tui: the `o` menu
 
-- [ ] 5.1 Add the `LauncherMenu` modal (rows with keys, overflow rows, selection, scanning line, empty-state text, `esc`, `enter`, arrows, `ctrl+r`); verify modal tests for each key and the rendered rows
-- [ ] 5.2 Add the `o` action in Tasks and Releases, load or scan through the launcher service, run `Detach` procs with `Start`, `Foreground` with the existing exec path, Rex through `rexTaskCmd`; verify model tests with a fake launcher service for task and release targets, a start failure with cause and next step, and the Rex Remote Control hint
-- [ ] 5.3 Remove `O`, `R`, `t` from the action registry, panel dispatch and the release mutation guard; update help, footer and palette tests; verify `go test ./internal/tui/...` and `go test -race ./internal/tui/...`
-- [ ] 5.4 Verify end to end in an isolated PTY with fake launcher commands on `PATH`: `o` lists them with letters, a letter starts the right command for a task and a release, `ctrl+r` picks up a newly added command, and a restart does not rescan
+- [x] 5.1 Add the `LauncherMenu` modal (rows with keys, overflow rows, selection, scanning line, empty-state text, `esc`, `enter`, arrows, `ctrl+r`); verify modal tests for each key and the rendered rows
+- [x] 5.2 Add the `o` action in Tasks and Releases, load or scan through the launcher service, run `Detach` procs with `Start`, `Foreground` with the existing exec path, Rex through `rexTaskCmd`; verify model tests with a fake launcher service for task and release targets, a start failure with cause and next step, and the Rex Remote Control hint
+- [x] 5.3 Remove `O`, `R`, `t` from the action registry, panel dispatch and the release mutation guard; update help, footer and palette tests; verify `go test ./internal/tui/...` and `go test -race ./internal/tui/...`
+- [x] 5.4 Verify end to end in an isolated PTY with fake launcher commands on `PATH`: `o` lists them with letters, a letter starts the right command for a task and a release, `ctrl+r` picks up a newly added command, and a restart does not rescan
 
 ## 6. docs
 

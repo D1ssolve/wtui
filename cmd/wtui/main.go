@@ -371,6 +371,7 @@ func runTUI(configPath string) error {
 			LazygitAvailable:   deps.LazygitAvailable,
 			GlabAvailable:      deps.GlabAvailable,
 			GhAvailable:        deps.GhAvailable,
+			Launchers:          deps.Launchers,
 			ResolvedFlow:       deps.ResolvedFlow,
 			MetadataGenerator:  deps.MetadataGenerator,
 			Assistant:          deps.Assistant,

@@ -549,17 +549,31 @@ func TestTasksPanel_KeyD_EmptyList_NoOp(t *testing.T) {
 	}
 }
 
-func TestTasksPanel_Keyt_EmitsRexTaskMsg(t *testing.T) {
-	p := NewTasksPanel(40, 20)
-	p.SetTasks(makeTasks("IN-001"))
-	p.SetFocused(true)
+func TestTasksPanel_Keyo_EmitsOpenLauncherMenuMsg(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		setup func(*TasksPanel)
+	}{
+		{name: "flat", setup: func(p *TasksPanel) { p.SetTasks(makeTasks("IN-001")) }},
+		{name: "tree", setup: func(p *TasksPanel) {
+			p.SetFlow(makeFlow(gitflow.BranchTypeRelease))
+			p.SetTasks([]domain.Task{makeTaskWithMeta("IN-001", "", "feature", "", 1)})
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := NewTasksPanel(40, 20)
+			tt.setup(&p)
+			p.SetFocused(true)
 
-	_, cmd := p.Update(sendKey("t"))
-	if cmd == nil {
-		t.Fatal("t key should return a cmd")
-	}
-	if got, want := cmd(), (RexTaskMsg{TaskID: "IN-001", TaskDir: "/tmp/.tasks/IN-001"}); got != want {
-		t.Fatalf("msg = %#v, want %#v", got, want)
+			_, cmd := p.Update(sendKey("o"))
+			if cmd == nil {
+				t.Fatal("o key should return a cmd")
+			}
+			var want tea.Msg = OpenLauncherMenuMsg{TaskID: "IN-001", Dir: "/tmp/.tasks/IN-001"}
+			if got := cmd(); got != want {
+				t.Fatalf("msg = %#v, want %#v", got, want)
+			}
+		})
 	}
 }
 
@@ -577,25 +591,30 @@ func TestTasksPanel_KeyB_EmitsOpenTaskIssueMsg(t *testing.T) {
 	}
 }
 
-func TestTasksPanel_KeyR_EmitsRiderTaskMsg(t *testing.T) {
-	p := NewTasksPanel(40, 20)
-	p.SetTasks(makeTasks("IN-001"))
-	p.SetFocused(true)
+func TestTasksPanel_RemovedOpenKeys_EmitNothing(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		setup func(*TasksPanel)
+	}{
+		{name: "flat", setup: func(p *TasksPanel) { p.SetTasks(makeTasks("IN-001")) }},
+		{name: "tree", setup: func(p *TasksPanel) {
+			p.SetFlow(makeFlow(gitflow.BranchTypeRelease))
+			p.SetTasks([]domain.Task{makeTaskWithMeta("IN-001", "", "feature", "", 1)})
+		}},
+	} {
+		for _, key := range []string{"O", "R", "t"} {
+			t.Run(tt.name+"/"+key, func(t *testing.T) {
+				p := NewTasksPanel(40, 20)
+				tt.setup(&p)
+				p.SetFocused(true)
 
-	_, cmd := p.Update(sendKey("R"))
-	if cmd == nil {
-		t.Fatal("R key should return a cmd")
-	}
-	msg := cmd()
-	got, ok := msg.(RiderTaskMsg)
-	if !ok {
-		t.Fatalf("expected RiderTaskMsg, got %T", msg)
-	}
-	if got.TaskDir != "/tmp/.tasks/IN-001" {
-		t.Errorf("expected TaskDir=/tmp/.tasks/IN-001, got %s", got.TaskDir)
-	}
-	if got.TaskID != "IN-001" {
-		t.Errorf("expected TaskID=IN-001, got %s", got.TaskID)
+				if _, cmd := p.Update(sendKey(key)); cmd != nil {
+					if msg := cmd(); msg != nil {
+						t.Fatalf("%s emitted %#v", key, msg)
+					}
+				}
+			})
+		}
 	}
 }
 
@@ -651,13 +670,13 @@ func TestTasksPanel_KeyComma_EmitsOpenConfigModalMsg(t *testing.T) {
 	}
 }
 
-func TestTasksPanel_KeyR_EmptyList_NoOp(t *testing.T) {
+func TestTasksPanel_Keyo_EmptyList_NoOp(t *testing.T) {
 	p := NewTasksPanel(40, 20)
 	p.SetFocused(true)
 
-	_, cmd := p.Update(sendKey("R"))
+	_, cmd := p.Update(sendKey("o"))
 	if cmd != nil {
-		t.Error("R on empty list should be a no-op")
+		t.Error("o on empty list should be a no-op")
 	}
 }
 

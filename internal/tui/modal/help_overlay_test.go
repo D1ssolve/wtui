@@ -18,7 +18,7 @@ func testHelpSections() []HelpSection {
 		{Key: "Tab / 1 / 2 / 3 / 0", Desc: "Move focus: next / Tasks / Services / Releases / Output"},
 		{Key: "q / Ctrl+C", Desc: "Quit"},
 	}}
-	tasks := HelpSection{Title: "Tasks Panel", Rows: []HelpRow{{Key: "R", Desc: "Open <taskID>.sln in Rider"}}}
+	tasks := HelpSection{Title: "Tasks Panel", Rows: []HelpRow{{Key: "o", Desc: "Open selected task in an installed tool"}}}
 	services := HelpSection{Title: "Services Panel", Rows: []HelpRow{{Key: "a", Desc: "Add service to task"}}}
 	for i := range 30 {
 		tasks.Rows = append(tasks.Rows, HelpRow{Key: fmt.Sprintf("k%d", i), Desc: fmt.Sprintf("Task action %d", i)})
@@ -225,7 +225,7 @@ func TestHelpOverlay_FullView_WideLayoutKeepsRowsOnOneLine(t *testing.T) {
 	h.SetTerminalSize(120, 200)
 
 	view := stripAnsi(h.View())
-	for _, row := range []HelpRow{{Key: "q / Ctrl+C", Desc: "Quit"}, {Key: "R", Desc: "Open <taskID>.sln in Rider"}, {Key: "a", Desc: "Add service to task"}} {
+	for _, row := range []HelpRow{{Key: "q / Ctrl+C", Desc: "Quit"}, {Key: "o", Desc: "Open selected task in an installed tool"}, {Key: "a", Desc: "Add service to task"}} {
 		if !helpRowLine(view, row.Key, row.Desc) {
 			t.Errorf("wide layout must keep %q and %q on one line in %q", row.Key, row.Desc, view)
 		}
