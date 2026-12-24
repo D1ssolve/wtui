@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Reports the result of opening a task's Rex session with `t` correctly when Rex.app isn't accepting remote actions.
+Reports the result of opening a task's Rex session with the Rex entry of the `o` menu when Rex.app isn't accepting remote actions.
 
 ## Requirements
 
