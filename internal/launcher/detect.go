@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -81,17 +82,80 @@ func (env Env) bundle(id, app string) string {
 	if env.Home != "" {
 		dirs = append(dirs, path.Join(env.Home, "Applications"))
 	}
+	switch id {
+	case "rider", "goland", "idea", "webstorm", "pycharm":
+		var matches []string
+		for _, dir := range dirs {
+			prefix := strings.TrimSuffix(app, ".app")
+			if env.Exists(path.Join(dir, app)) {
+				matches = append(matches, path.Join(dir, app))
+			}
+			if globbed, err := env.Glob(path.Join(escapeGlobPath(dir), prefix+"*.app")); err == nil {
+				matches = append(matches, globbed...)
+			}
+		}
+		if len(matches) > 0 {
+			return newestBundle(matches, path.Base(strings.TrimSuffix(app, ".app")))
+		}
+		return ""
+	}
 	for _, dir := range dirs {
 		p := path.Join(dir, app)
 		if env.Exists(p) {
 			return p
 		}
-		switch id {
-		case "rider", "goland", "idea", "webstorm", "pycharm":
-			if matches, err := env.Glob(strings.TrimSuffix(p, ".app") + "*.app"); err == nil && len(matches) > 0 {
-				return matches[0]
-			}
-		}
 	}
 	return ""
+}
+
+func escapeGlobPath(dir string) string {
+	return strings.NewReplacer(`\`, `\\`, `[`, `\[`, `]`, `\]`, `*`, `\*`, `?`, `\?`).Replace(dir)
+}
+
+func newestBundle(matches []string, prefix string) string {
+	best := matches[0]
+	bestVersion := bundleVersion(best, prefix)
+	for _, match := range matches[1:] {
+		version := bundleVersion(match, prefix)
+		if len(version) > 0 && (len(bestVersion) == 0 || compareVersions(version, bestVersion) > 0) {
+			best, bestVersion = match, version
+		}
+	}
+	return best
+}
+
+func bundleVersion(bundle, prefix string) []int {
+	suffix := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(path.Base(bundle), prefix), ".app"))
+	if suffix == "" {
+		return nil
+	}
+	parts := strings.Split(suffix, ".")
+	version := make([]int, len(parts))
+	for i, part := range parts {
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return nil
+		}
+		version[i] = n
+	}
+	return version
+}
+
+func compareVersions(a, b []int) int {
+	for i := 0; i < max(len(a), len(b)); i++ {
+		var x, y int
+		if i < len(a) {
+			x = a[i]
+		}
+		if i < len(b) {
+			y = b[i]
+		}
+		if x < y {
+			return -1
+		}
+		if x > y {
+			return 1
+		}
+	}
+	return 0
 }
