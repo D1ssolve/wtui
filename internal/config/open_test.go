@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"regexp"
 	"slices"
@@ -56,6 +57,50 @@ func TestOpenConfig_InvalidBlock_FailsWithKeyPath(t *testing.T) {
 				t.Fatalf("err = %v, want errors.Is %v", err, tc.sentinel)
 			}
 		})
+	}
+}
+
+func TestOpenConfig_MalformedField(t *testing.T) {
+	const tools = "open: {tools: [{id: one, name: One, command: one}, "
+	const tool = tools + "{id: two, name: Two, command: two, "
+	for _, tc := range []struct {
+		path, template string
+		want           error
+		invalid        []string
+	}{
+		{"open", "open: %s", errOpenMapping, []string{"wrong", "[wrong]", "null"}},
+		{"open.keys", "open: {keys: %s}", errOpenMapping, []string{"wrong", "[{zed: z}]", "null"}},
+		{"open.keys.zed", "open: {keys: {zed: %s}}", launcher.ErrInvalidKey, []string{"1", "[z]", "{key: z}", "null"}},
+		{"open.tools", "open: {tools: %s}", errOpenList, []string{"wrong", "{}", "null"}},
+		{"open.tools[1]", tools + "%s]}", errOpenMapping, []string{"wrong", "[]", "null"}},
+		{"open.tools[1].id", tools + "{id: %s, name: Two, command: two}]}", errOpenString, []string{"2", "[two]", "{}", "null"}},
+		{"open.tools[1].name", tools + "{id: two, name: %s, command: two}]}", errOpenString, []string{"true", "[Two]", "{}", "null"}},
+		{"open.tools[1].command", tools + "{id: two, name: Two, command: %s}]}", errOpenString, []string{"2", "[two, --new-window]", "{}", "null"}},
+		{"open.tools[1].mode", tool + "mode: %s}]}", errOpenString, []string{"false", "[detach]", "{}", "null"}},
+		{"open.tools[1].args", tool + "args: %s}]}", errOpenList, []string{"wrong", "{}", "null"}},
+		{"open.tools[1].args[1]", tool + "args: [--flag, %s]}]}", errOpenString, []string{"true", "[wrong]", "{}", "null"}},
+		{"open", "open: {<<: %s}", errOpenMapping, []string{"other", "!!null {}"}},
+		{"open.keys", "x-src: &s %s\nopen: {keys: {<<: *s}}", errOpenMapping, []string{"nope", "[{zed: z}]", "{<<: null}", "!!null {zed: z}"}},
+		{"open.keys", "open: {keys: {<<: %s}}", errOpenMapping, []string{"[{zed: z}, null]", "!!null [{zed: z}]"}},
+		{"open.tools[1]", tool + "<<: %s}]}", errOpenMapping, []string{"null", "[{}, nope]"}},
+		{"open", "open: %s", errOpenMapping, []string{"!!null {}", "!!str {}"}},
+		{"open.keys", "open: {keys: %s}", errOpenMapping, []string{"!!null {zed: z}"}},
+		{"open.tools", "open: {tools: %s}", errOpenList, []string{"!!null []", "!!map []"}},
+		{"open.tools[1]", tools + "%s]}", errOpenMapping, []string{"!!null {id: two, name: Two, command: two}"}},
+		{"open.tools[1].args", tool + "args: %s}]}", errOpenList, []string{"!!null [--new]"}},
+		{"open.tools[1].args", "x-src: &s %s\n" + tool + "<<: {args: *s}}]}", errOpenList, []string{"!!null []"}},
+		{"open.tools[1].args[1]", tool + "args: [--flag, %s]}]}", errOpenString, []string{"!!null text"}},
+		{"open.keys.zed", "open: {keys: {zed: %s}}", launcher.ErrInvalidKey, []string{"!!null z"}},
+	} {
+		for _, value := range tc.invalid {
+			t.Run(tc.path+"/"+value, func(t *testing.T) {
+				_, err := Load(writeTempConfig(t, fmt.Sprintf(tc.template, value)))
+				var field *openFieldError
+				if !errors.As(err, &field) || field.Path != tc.path || !errors.Is(err, tc.want) {
+					t.Fatalf("Load() = %v, want path %q wrapping %v", err, tc.path, tc.want)
+				}
+			})
+		}
 	}
 }
 

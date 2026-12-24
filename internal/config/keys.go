@@ -179,13 +179,21 @@ func resolve(node *yaml.Node) *yaml.Node {
 // merge sources over later. A key keeps the position where it is written, inside the anchored
 // mapping for merged keys. path names the mapping in unsupported-key errors.
 func mappingPairs(node *yaml.Node, path string) []keyPair {
-	return collectPairs(resolve(node), path, map[*yaml.Node]bool{})
+	pairs, _ := collectPairs(resolve(node), path, map[*yaml.Node]bool{})
+	return pairs
 }
 
-func collectPairs(node *yaml.Node, path string, open map[*yaml.Node]bool) []keyPair {
+func isSequence(node *yaml.Node) bool {
+	return node.Kind == yaml.SequenceNode && node.ShortTag() == "!!seq"
+}
+
+// Keep collecting keys for diagnostics even if a merge source is invalid.
+// The second result lets shape checks distinguish a bad merge from an empty map.
+func collectPairs(node *yaml.Node, path string, open map[*yaml.Node]bool) ([]keyPair, bool) {
 	if node.Kind != yaml.MappingNode || open[node] {
-		return nil
+		return nil, false
 	}
+	valid := node.ShortTag() == "!!map"
 	open[node] = true
 	defer delete(open, node)
 	var pairs, merged []keyPair
@@ -194,10 +202,14 @@ func collectPairs(node *yaml.Node, path string, open map[*yaml.Node]bool) []keyP
 		if key.Kind == yaml.ScalarNode && key.Value == "<<" && key.ShortTag() == "!!merge" {
 			sources := []*yaml.Node{resolve(value)}
 			if sources[0].Kind == yaml.SequenceNode {
+				// A merge sequence may contain aliases, but an alias itself must target a map.
+				valid = valid && isSequence(value)
 				sources = sources[0].Content
 			}
 			for _, source := range sources {
-				merged = append(merged, collectPairs(resolve(source), path, open)...)
+				entries, ok := collectPairs(resolve(source), path, open)
+				valid = valid && ok
+				merged = append(merged, entries...)
 			}
 			continue
 		}
@@ -219,7 +231,7 @@ func collectPairs(node *yaml.Node, path string, open map[*yaml.Node]bool) []keyP
 			pairs = append(pairs, m)
 		}
 	}
-	return pairs
+	return pairs, valid
 }
 
 func joinKey(path, key string) string {
