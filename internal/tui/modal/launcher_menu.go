@@ -72,9 +72,13 @@ func (m *LauncherMenu) SetRows(rows []launcher.Row) tea.Cmd {
 		selected = m.rows[m.cursor].ID
 	}
 	m.rows, m.loaded, m.scanning = rows, true, false
-	m.cursor = max(0, slices.IndexFunc(rows, func(r launcher.Row) bool { return r.ID == selected }))
+	index := slices.IndexFunc(rows, func(r launcher.Row) bool { return r.ID == selected })
+	m.cursor = max(0, index)
 	key := m.pending
 	m.pending = ""
+	if key == "enter" && selected != "" && index < 0 {
+		return nil
+	}
 	return m.launchKey(key)
 }
 
@@ -92,7 +96,8 @@ func (m *LauncherMenu) Update(msg tea.Msg) (Modal, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
-	switch pressed := key.String(); pressed {
+	pressed := key.String()
+	switch pressed {
 	case "esc":
 		if !m.loaded {
 			return nil, nil
@@ -101,22 +106,27 @@ func (m *LauncherMenu) Update(msg tea.Msg) (Modal, tea.Cmd) {
 	case "ctrl+c":
 		return m, tea.Quit
 	case "ctrl+r":
-		if m.scanning || !m.loaded {
+		if !m.loaded {
 			return m, nil
 		}
-		m.scanning = true
+		// Keep the old rows visible, but resolve selections only against the new rows.
+		m.loaded, m.scanning = false, true
 		return m, func() tea.Msg { return RescanLaunchersMsg{} }
+	}
+	if m.pending != "" {
+		return m, nil
+	}
+	switch pressed {
 	case "up":
 		m.cursor = max(m.cursor-1, 0)
 	case "down":
 		m.cursor = max(min(m.cursor+1, len(m.rows)-1), 0)
-	case "enter":
-		if m.cursor < len(m.rows) {
-			return m, m.launch(m.rows[m.cursor])
-		}
 	default:
-		if !m.loaded && m.pending == "" && len(pressed) == 1 && strings.Contains(launcher.KeyAlphabet, pressed) {
-			m.pending = pressed
+		if !m.loaded {
+			if pressed == "enter" || len(pressed) == 1 && strings.Contains(launcher.KeyAlphabet, pressed) {
+				m.pending = pressed
+			}
+			return m, nil
 		}
 		return m, m.launchKey(pressed)
 	}
@@ -124,6 +134,9 @@ func (m *LauncherMenu) Update(msg tea.Msg) (Modal, tea.Cmd) {
 }
 
 func (m *LauncherMenu) launchKey(key string) tea.Cmd {
+	if key == "enter" && m.cursor < len(m.rows) {
+		return m.launch(m.rows[m.cursor])
+	}
 	for _, row := range m.rows {
 		if row.Key != "" && row.Key == key {
 			return m.launch(row)

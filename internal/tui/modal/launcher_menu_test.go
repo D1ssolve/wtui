@@ -152,7 +152,14 @@ func TestLauncherMenu_ScanningState(t *testing.T) {
 	if view := launcherMenuView(m); !strings.Contains(view, "[Z]ed") {
 		t.Fatalf("rows must stay visible during a rescan:\n%s", view)
 	}
-	if _, cmd := m.Update(sendKey("z")); execCmd(cmd) != (LaunchMsg{Launcher: launcherTestRows()[0], Target: launcherTestTarget}) {
+	m.ShowScanning()
+	if !m.Scanning() {
+		t.Fatal("late load notice cleared a running rescan")
+	}
+	if _, cmd := m.Update(sendKey("z")); cmd != nil {
+		t.Fatal("selection dispatched before rescan finished")
+	}
+	if cmd := m.SetRows(launcherTestRows()); execCmd(cmd) != (LaunchMsg{Launcher: launcherTestRows()[0], Target: launcherTestTarget}) {
 		t.Fatal("a listed row must stay usable during a rescan")
 	}
 }

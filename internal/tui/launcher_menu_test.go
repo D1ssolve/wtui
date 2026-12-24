@@ -401,18 +401,22 @@ func TestLauncherMenu_ConfiguredEditorIsListedAndKeepsItsTarget(t *testing.T) {
 					t.Fatalf("rows = %+v, want only the configured editor", menu.Rows())
 				}
 				_, launch := pick(t, m, menu.Rows()[0].Key)
+				if len(svc.procs) != 0 || len(*started) != 0 {
+					t.Fatal("Update resolved or started the process before the command ran")
+				}
+				result := firstMsg(t, launch)
 
 				want := launcher.Proc{Name: editor, Args: args(dir), Dir: dir, Mode: tc.mode}
 				if len(svc.procs) != 1 || !reflect.DeepEqual(svc.procs[0], want) {
 					t.Fatalf("process = %+v, want %+v", svc.procs, want)
 				}
 				if tc.mode == launcher.Foreground {
-					if launch == nil || len(*started) != 0 {
+					if result == nil || len(*started) != 0 {
 						t.Fatalf("a foreground editor must run in the terminal, started detached: %+v", *started)
 					}
 					return
 				}
-				if launchDone(t, launch); !reflect.DeepEqual(*started, []launcher.Proc{want}) {
+				if done, ok := result.(CommandDoneMsg); !ok || done.Err != nil || !reflect.DeepEqual(*started, []launcher.Proc{want}) {
 					t.Fatalf("started %+v, want %+v", *started, want)
 				}
 			})
@@ -656,15 +660,16 @@ func TestLaunch_FailureReportsCauseAndOneNextStep(t *testing.T) {
 
 			m, _ = pressOpen(t, m)
 			m, launch := pick(t, m, "z")
-			if tc.start != nil {
-				done := launchDone(t, launch)
-				if !errors.Is(done.Err, errLauncherStart) || !errors.Is(done.Err, tc.start) || done.Err.Error() != tc.cause {
-					t.Fatalf("completion error = %v, want %v as a start failure", done.Err, tc.start)
-				}
-				m = feed(m, done)
-			} else if launch != nil {
-				t.Fatal("a launch that cannot start must not run a command")
+			failed := launchDone(t, launch)
+			if failed.Err == nil || failed.Generation != m.operationGeneration || failed.TaskID != "T-1" {
+				t.Fatalf("failed launch completion = %+v", failed)
 			}
+			if tc.start != nil {
+				if !errors.Is(failed.Err, errLauncherStart) || !errors.Is(failed.Err, tc.start) || failed.Err.Error() != tc.cause {
+					t.Fatalf("completion error = %v, want %v as a start failure", failed.Err, tc.start)
+				}
+			}
+			m = feed(m, failed)
 
 			out := m.outputPanel.RecentText(10)
 			if m.opRunning || m.modal != nil || len(*started) != 0 {

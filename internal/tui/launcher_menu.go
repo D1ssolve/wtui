@@ -156,31 +156,32 @@ func (m Model) launch(msg modal.LaunchMsg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	m.modal = nil
-	op := launchOp(msg)
-	target, err := launchTarget(msg.Target)
-	if err != nil {
-		m.reportFailure(op, err)
-		return m, nil
-	}
-	if msg.Launcher.Kind == launcher.KindRex {
-		label := msg.Target.TaskID
-		if target.IsRelease {
-			label = msg.Target.ReleaseID
-		}
-		m.opRunning = true
-		m.operationGeneration++
-		m.outputPanel.AppendLine("Opening Rex session " + label + " in " + target.Dir + "...")
-		return m, tea.Batch(rexTaskCmd(label, target.Dir, m.operationGeneration), m.spinner.Tick)
-	}
-	proc, err := m.launcherProc(msg.Launcher, target)
-	if err != nil {
-		m.reportFailure(op, err)
-		return m, nil
-	}
 	m.opRunning = true
 	m.operationGeneration++
-	m.outputPanel.AppendLine("Opening " + launchSubject(msg.Target) + " in " + msg.Launcher.Name + " from " + target.Dir + "...")
-	return m, tea.Batch(m.launchCmd(proc, msg.Target.TaskID, op), m.spinner.Tick)
+	op := launchOp(msg)
+	m.outputPanel.AppendLine("Opening " + launchSubject(msg.Target) + " in " + msg.Launcher.Name + " from " + msg.Target.Dir + "...")
+	open := func() tea.Msg {
+		failed := CommandDoneMsg{Generation: m.operationGeneration, Op: op, TaskID: msg.Target.TaskID}
+		target, err := launchTarget(msg.Target)
+		if err != nil {
+			failed.Err = err
+			return failed
+		}
+		if msg.Launcher.Kind == launcher.KindRex {
+			label := msg.Target.TaskID
+			if target.IsRelease {
+				label = msg.Target.ReleaseID
+			}
+			return rexTaskCmd(label, target.Dir, m.operationGeneration)()
+		}
+		proc, err := m.launcherProc(msg.Launcher, target)
+		if err != nil {
+			failed.Err = err
+			return failed
+		}
+		return m.launchCmd(proc, msg.Target.TaskID, op)()
+	}
+	return m, tea.Batch(open, m.spinner.Tick)
 }
 
 func (m Model) launcherProc(row launcher.Row, target launcher.Target) (launcher.Proc, error) {
