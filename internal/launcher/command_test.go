@@ -40,12 +40,12 @@ func TestProc_CatalogTargets(t *testing.T) {
 			{"webstorm", "webstorm", "WebStorm", folder},
 			{"pycharm", "pycharm", "PyCharm", folder},
 			{"ghostty", "ghostty", "Ghostty", cwd},
-			{"iterm", "", "iTerm", []string{"-a", "iTerm", dir}},
+			{"iterm", "", "iTerm", []string{"-a", "/Applications/iTerm.app", dir}},
 			{"wezterm", "wezterm", "WezTerm", []string{"start", "--cwd", dir}},
 			{"kitty", "kitty", "kitty", []string{"--directory", dir}},
 			{"alacritty", "alacritty", "Alacritty", []string{"--working-directory", dir}},
-			{"warp", "", "Warp", []string{"warp://action/new_window?path=%2Fa+b%2F%2B%26"}},
-			{"terminal", "", "Terminal", []string{"-a", "Terminal", dir}},
+			{"warp", "", "Warp", []string{"warp://action/new_window?path=/a%20b/%2B%26"}},
+			{"terminal", "", "Terminal", []string{"-a", "/Applications/Terminal.app", dir}},
 			{"windows-terminal", "wt", "", []string{"-d", dir}},
 			{"gnome-terminal", "gnome-terminal", "", cwd},
 			{"konsole", "konsole", "", []string{"--workdir", dir}},
@@ -94,13 +94,59 @@ func TestProc_CatalogTargets(t *testing.T) {
 				if tc.id == "rider" {
 					bundle = "Rider 2026.3.app"
 				}
+				bundlePath := "/Applications/" + bundle
 				args := tc.args
-				if tc.cli != "" {
-					args = append([]string{"-na", bundle, "--args"}, args...)
+				if !target.release {
+					switch tc.id {
+					case "vscode", "vscode-insiders", "vscodium", "cursor", "windsurf":
+						args = []string{"--new-window", dir + "/T.code-workspace"}
+					case "rider":
+						args = []string{dir + "/T.sln"}
+					}
 				}
-				check("darwin", Found{ID: tc.id, Via: "app", Path: "/Applications/" + bundle}, Proc{"open", args, dir, Detach})
+				if tc.cli != "" {
+					args = append([]string{"-na", bundlePath, "--args"}, args...)
+				}
+				check("darwin", Found{ID: tc.id, Via: "app", Path: bundlePath}, Proc{"open", args, dir, Detach})
 			}
 		}
+	}
+}
+
+func TestProc_AppPaths(t *testing.T) {
+	const dir = "/Users/me/任务 1"
+	const apps = "/Users/me/Applications/"
+	entries := map[string]Entry{}
+	for _, e := range Catalog() {
+		entries[e.ID] = e
+	}
+	for _, tc := range []struct {
+		name, id, bundle string
+		target           Target
+		args             []string
+	}{
+		{"workspace", "cursor", "Cursor.app", Target{Workspace: "sub/custom.code-workspace"},
+			[]string{"-na", apps + "Cursor.app", "--args", "--new-window", dir + "/sub/custom.code-workspace"}},
+		{"solution", "rider", "Rider 2026.3.app", Target{Solution: "sub/custom.sln"},
+			[]string{"-na", apps + "Rider 2026.3.app", "--args", dir + "/sub/custom.sln"}},
+		{"absolute", "rider", "Rider.app", Target{Solution: "/elsewhere/custom.sln"},
+			[]string{"-na", apps + "Rider.app", "--args", "/elsewhere/custom.sln"}},
+		{"userBundle", "zed", "Zed.app", Target{},
+			[]string{"-na", apps + "Zed.app", "--args", "-n", dir}},
+		{"terminalBundle", "iterm", "iTerm.app", Target{},
+			[]string{"-a", apps + "iTerm.app", dir}},
+		{"warpUnicode", "warp", "Warp.app", Target{},
+			[]string{"warp://action/new_window?path=/Users/me/%E4%BB%BB%E5%8A%A1%201"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.target.Dir = dir
+			found := Found{ID: tc.id, Via: "app", Path: apps + tc.bundle}
+			got := BuildProc("darwin", entries[tc.id], found, tc.target)
+			want := Proc{"open", tc.args, dir, Detach}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("got %#v, want %#v", got, want)
+			}
+		})
 	}
 }
 
@@ -121,5 +167,20 @@ func TestProc_ExplicitFiles(t *testing.T) {
 				t.Errorf("%s: %v", e.ID, got)
 			}
 		}
+	}
+}
+
+func TestProc_AppRequiresAbsoluteDir(t *testing.T) {
+	for _, e := range Catalog() {
+		if len(e.MacApps) == 0 {
+			continue
+		}
+		t.Run(e.ID, func(t *testing.T) {
+			found := Found{ID: e.ID, Via: "app", Path: "/Applications/" + e.MacApps[0]}
+			got := BuildProc("darwin", e, found, Target{Dir: "relative", TaskID: "T"})
+			if !reflect.DeepEqual(got, Proc{}) {
+				t.Fatalf("got %#v", got)
+			}
+		})
 	}
 }
