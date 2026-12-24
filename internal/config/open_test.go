@@ -91,6 +91,9 @@ func TestOpenConfig_MalformedField(t *testing.T) {
 		{"open.tools[1].args", "x-src: &s %s\n" + tool + "<<: {args: *s}}]}", errOpenList, []string{"!!null []"}},
 		{"open.tools[1].args[1]", tool + "args: [--flag, %s]}]}", errOpenString, []string{"!!null text"}},
 		{"open.keys.zed", "open: {keys: {zed: %s}}", launcher.ErrInvalidKey, []string{"!!null z"}},
+		{"open.keys.zed", "open: {keys: {zed: z, %s}}", launcher.ErrDuplicateID, []string{"zed: x", "zed: z", "!!binary emVk: x"}},
+		{"open.keys.zed", "x-id: &id zed\nopen: {keys: {zed: %s, *id : x}}", launcher.ErrDuplicateID, []string{"z", "esc"}},
+		{"open.keys.vim", "x-base: &base {vim: v}\nopen: {keys: {<<: %s}}", launcher.ErrDuplicateID, []string{"*base, vim: x", "[*base, {vim: x}]", "{<<: *base, vim: x}"}},
 	} {
 		for _, value := range tc.invalid {
 			t.Run(tc.path+"/"+value, func(t *testing.T) {
