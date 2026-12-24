@@ -175,15 +175,15 @@ func (m Model) launch(msg modal.LaunchMsg) (Model, tea.Cmd) {
 			failed.Err = err
 			return failed
 		}
-		if msg.Launcher.Kind == launcher.KindRex {
-			rexTarget := msg.Target
-			rexTarget.Dir = target.Dir
-			return rexSessionCmd(rexTarget, m.operationGeneration)()
-		}
 		proc, err := m.launcherProc(msg.Launcher, target)
 		if err != nil {
 			failed.Err = err
 			return failed
+		}
+		if msg.Launcher.Kind == launcher.KindRex {
+			rexTarget := msg.Target
+			rexTarget.Dir = target.Dir
+			return rexCLI(proc.Name).sessionCmd(rexTarget, m.operationGeneration)()
 		}
 		return m.launchCmd(proc, msg.Target.TaskID, op)()
 	}

@@ -39,11 +39,20 @@ const (
 // launcherHints are wrapped as whole segments, so a key never leaves its label.
 var launcherHints = []string{"[key] open", "[↑/↓] [Enter] select", "[Ctrl+R] rescan", "[Esc] close"}
 
+type launcherLoadState uint8
+
+const (
+	launcherLoading launcherLoadState = iota
+	launcherRescanQueued
+	launcherRescanning
+	launcherReady
+)
+
 type LauncherMenu struct {
 	target        LauncherTarget
 	rows          []launcher.Row
 	cursor        int
-	loaded        bool
+	state         launcherLoadState
 	pending       string
 	pendingLaunch tea.Cmd
 	chosen        bool
@@ -70,11 +79,15 @@ func (m *LauncherMenu) SetTerminalSize(width, height int) {
 }
 
 func (m *LauncherMenu) SetRows(rows []launcher.Row) tea.Cmd {
+	if m.state == launcherRescanQueued {
+		// Discard the cached rows before replaying any buffered selection.
+		return m.rescan()
+	}
 	selected := ""
 	if m.cursor < len(m.rows) {
 		selected = m.rows[m.cursor].ID
 	}
-	m.rows, m.loaded, m.scanning = rows, true, false
+	m.rows, m.state, m.scanning = rows, launcherReady, false
 	index := slices.IndexFunc(rows, func(r launcher.Row) bool { return r.ID == selected })
 	m.cursor = max(0, index)
 	if cmd := m.pendingLaunch; cmd != nil {
@@ -91,7 +104,12 @@ func (m *LauncherMenu) SetRows(rows []launcher.Row) tea.Cmd {
 
 // ShowScanning says that the first rows are slow to arrive because the tools are being scanned.
 func (m *LauncherMenu) ShowScanning() {
-	m.scanning = !m.loaded
+	m.scanning = m.state != launcherReady
+}
+
+func (m *LauncherMenu) rescan() tea.Cmd {
+	m.state, m.scanning = launcherRescanning, true
+	return func() tea.Msg { return RescanLaunchersMsg{Menu: m} }
 }
 
 func (m *LauncherMenu) Rows() []launcher.Row { return m.rows }
@@ -115,18 +133,18 @@ func (m *LauncherMenu) Update(msg tea.Msg) (Modal, tea.Cmd) {
 	}
 	switch pressed {
 	case "ctrl+r":
-		if !m.loaded {
-			return m, nil
+		switch m.state {
+		case launcherLoading:
+			m.state, m.scanning = launcherRescanQueued, true
+		case launcherReady:
+			return m, m.rescan()
 		}
-		// Keep the displayed bindings active until the new rows arrive.
-		m.loaded, m.scanning = false, true
-		return m, func() tea.Msg { return RescanLaunchersMsg{Menu: m} }
 	case "up":
 		m.cursor = max(m.cursor-1, 0)
 	case "down":
 		m.cursor = max(min(m.cursor+1, len(m.rows)-1), 0)
 	default:
-		if !m.loaded {
+		if m.state != launcherReady {
 			if len(m.rows) > 0 && pressed != "enter" {
 				// Capture the displayed row now: a rescan can reuse its key.
 				m.pendingLaunch = m.launchKey(pressed)
@@ -195,7 +213,7 @@ func (m *LauncherMenu) View() string {
 		}
 	case m.scanning:
 		content = []string{dim.Render(launcherScanningLine)}
-	case m.loaded:
+	case m.state == launcherReady:
 		content = []string{lipgloss.NewStyle().Foreground(modalColorNormal).Render(launcherEmptyTitle)}
 		for _, line := range strings.Split(ansi.Wrap(launcherEmptyHelp, width, " "), "\n") {
 			content = append(content, dim.Render(line))

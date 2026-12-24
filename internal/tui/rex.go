@@ -18,7 +18,9 @@ import (
 
 var errRexRemoteControlOff = errors.New("Rex Remote Control is off")
 
-func rexSessionCmd(target modal.LauncherTarget, generation uint64) tea.Cmd {
+type rexCLI string
+
+func (rex rexCLI) sessionCmd(target modal.LauncherTarget, generation uint64) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -28,7 +30,7 @@ func rexSessionCmd(target modal.LauncherTarget, generation uint64) tea.Cmd {
 			label = "release/" + target.ReleaseID
 		}
 		done := CommandDoneMsg{Generation: generation, Op: "Open Rex session for " + launchSubject(target), TaskID: target.TaskID}
-		err := openRexSession(ctx, label, target.Dir)
+		err := rex.openSession(ctx, label, target.Dir)
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 			err = launcherStartError{err}
 		}
@@ -43,14 +45,14 @@ func rexSessionCmd(target modal.LauncherTarget, generation uint64) tea.Cmd {
 	}
 }
 
-func openRexSession(ctx context.Context, label, dir string) error {
+func (rex rexCLI) openSession(ctx context.Context, label, dir string) error {
 	var listed struct {
 		Sessions []struct {
 			ID    string `json:"session_id"`
 			Label string `json:"label"`
 		} `json:"sessions"`
 	}
-	if err := runRex(ctx, &listed, "ls", "--json"); err != nil {
+	if err := rex.run(ctx, &listed, "ls", "--json"); err != nil {
 		return err
 	}
 	id := ""
@@ -64,13 +66,13 @@ func openRexSession(ctx context.Context, label, dir string) error {
 		var created struct {
 			ID string `json:"session_id"`
 		}
-		if err := runRex(ctx, &created, "new", label, "-c", dir, "--window", "Shell", "--json"); err != nil {
+		if err := rex.run(ctx, &created, "new", label, "-c", dir, "--window", "Shell", "--json"); err != nil {
 			return err
 		}
 		id = created.ID
 	}
 	// Needs Remote Control enabled in the Rex app; the session exists either way.
-	err := runRex(ctx, nil, "do", "session.select", "session_id="+id)
+	err := rex.run(ctx, nil, "do", "session.select", "session_id="+id)
 	var execErr *execerr.ExecError
 	if errors.As(err, &execErr) && strings.Contains(execErr.Stderr, "not accepting actions") {
 		return errRexRemoteControlOff
@@ -78,8 +80,8 @@ func openRexSession(ctx context.Context, label, dir string) error {
 	return err
 }
 
-func runRex(ctx context.Context, out any, args ...string) error {
-	c := exec.CommandContext(ctx, "rex", args...)
+func (rex rexCLI) run(ctx context.Context, out any, args ...string) error {
+	c := exec.CommandContext(ctx, string(rex), args...)
 	var stderr bytes.Buffer
 	c.Stderr = &stderr
 	data, err := c.Output()
