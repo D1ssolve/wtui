@@ -145,7 +145,9 @@ func TestLauncherMenu_ScanningState(t *testing.T) {
 		t.Fatalf("a slow first load must show that it is scanning:\n%s", view)
 	}
 
-	m.SetRows(launcherTestRows())
+	if got := execCmd(m.SetRows(launcherTestRows())); got != (LaunchMsg{Menu: m, Launcher: launcherTestRows()[0], Target: launcherTestTarget}) {
+		t.Fatalf("buffered launch = %#v", got)
+	}
 	if view := launcherMenuView(m); m.Scanning() || strings.Contains(view, launcherScanningLine) || !strings.Contains(view, "[Z]ed") {
 		t.Fatalf("loaded rows must replace the scanning line:\n%s", view)
 	}
@@ -154,6 +156,10 @@ func TestLauncherMenu_ScanningState(t *testing.T) {
 	}
 
 	rescan := tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl}
+	if _, cmd := m.Update(rescan); cmd != nil || m.Scanning() {
+		t.Fatal("rescan overtook the buffered choice")
+	}
+	m = loadedLauncherMenu(launcherTestRows())
 	if _, cmd := m.Update(rescan); execCmd(cmd) != (RescanLaunchersMsg{Menu: m}) || !m.Scanning() {
 		t.Fatal("ctrl+r must start a rescan")
 	}
@@ -172,6 +178,9 @@ func TestLauncherMenu_ScanningState(t *testing.T) {
 	}
 	if cmd := m.SetRows(launcherTestRows()); execCmd(cmd) != (LaunchMsg{Menu: m, Launcher: launcherTestRows()[0], Target: launcherTestTarget}) {
 		t.Fatal("a listed row must stay usable during a rescan")
+	}
+	if _, cmd := m.Update(sendSpecialKey(tea.KeyEnter)); cmd != nil {
+		t.Fatal("second launch after rescan")
 	}
 }
 

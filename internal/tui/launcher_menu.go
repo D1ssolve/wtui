@@ -176,11 +176,9 @@ func (m Model) launch(msg modal.LaunchMsg) (Model, tea.Cmd) {
 			return failed
 		}
 		if msg.Launcher.Kind == launcher.KindRex {
-			label := msg.Target.TaskID
-			if target.IsRelease {
-				label = msg.Target.ReleaseID
-			}
-			return rexTaskCmd(label, target.Dir, m.operationGeneration)()
+			rexTarget := msg.Target
+			rexTarget.Dir = target.Dir
+			return rexSessionCmd(rexTarget, m.operationGeneration)()
 		}
 		proc, err := m.launcherProc(msg.Launcher, target)
 		if err != nil {
