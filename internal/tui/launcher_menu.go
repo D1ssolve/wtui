@@ -154,7 +154,8 @@ func launchTarget(from modal.LauncherTarget) (launcher.Target, error) {
 
 func (m Model) launch(msg modal.LaunchMsg) (Model, tea.Cmd) {
 	menu, openMenu := m.modal.(*modal.LauncherMenu)
-	if !openMenu || m.opRunning {
+	// Each open creates a new menu generation, even for the same target.
+	if !openMenu || menu != msg.Menu || m.opRunning {
 		return m, nil
 	}
 	listed := slices.ContainsFunc(menu.Rows(), func(row launcher.Row) bool { return row.ID == msg.Launcher.ID })

@@ -35,6 +35,7 @@ type Config struct {
 	Prune            *PruneConfig      `yaml:"prune"`
 	Worktree         *WorktreeConfig   `yaml:"worktree"`
 	Open             *OpenConfig       `yaml:"open"`
+	editorDefaulted  bool
 }
 
 type WorktreeConfig struct {
@@ -226,6 +227,7 @@ func (c *Config) Effective() (*Config, error) {
 	}
 	if v := os.Getenv("EDITOR"); v != "" {
 		c.Editor = v
+		c.editorDefaulted = false
 	}
 
 	if err := c.checkNumbers(); err != nil {
@@ -367,6 +369,14 @@ func (c *Config) effectiveRelease() {
 	}
 }
 
+// ConfiguredEditor excludes the fallback: only explicit choices bypass launcher discovery.
+func (c *Config) ConfiguredEditor() string {
+	if c.editorDefaulted {
+		return ""
+	}
+	return c.Editor
+}
+
 func (c *Config) effectivePaths() {
 
 	if c.RootDir == "" {
@@ -381,6 +391,7 @@ func (c *Config) effectivePaths() {
 
 	if c.Editor == "" {
 		c.Editor = "code"
+		c.editorDefaulted = true
 	}
 
 	if c.Concurrency == 0 {

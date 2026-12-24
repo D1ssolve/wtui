@@ -52,7 +52,7 @@ func BuildDependencies(cfg *config.Config, logger *slog.Logger) (Dependencies, e
 	launchers := launcher.Options{
 		Env:      launcher.SystemEnv(),
 		StateDir: logutil.XDGStateDir("wtui"),
-		Editor:   cfg.Editor,
+		Editor:   cfg.ConfiguredEditor(),
 	}
 	if cfg.Open != nil {
 		// Only the configured tools: the service lists every extra entry as installed.

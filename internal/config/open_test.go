@@ -31,6 +31,14 @@ func TestOpenConfig_InvalidBlock_FailsWithKeyPath(t *testing.T) {
 		{"missing command", "open:\n  tools:\n" + tool + "    - {id: vim, name: Vim}\n", "open.tools[1].command", nil},
 		{"repeated id", "open:\n  tools:\n" + tool + "    - {id: vim, name: Vim, command: vim}\n    - {id: zed, name: Zed 2, command: zed}\n", "open.tools[2].id", launcher.ErrDuplicateID},
 		{"bad id format", "open:\n  tools:\n    - {id: My_Vim, name: Vim, command: vim}\n", "open.tools[0].id", nil},
+		{"reserved editor", "editor: nvim\nopen:\n  tools:\n" + tool + "    - {id: editor, name: Other, command: other}\n", "open.tools[1].id", launcher.ErrDuplicateID},
+		{"bare item", "open:\n  tools:\n" + tool + "    -\n", "open.tools[1]", nil},
+		{"empty mapping", "open: {tools: [{}]}", "open.tools[0].id", nil},
+		{"null item", "open: {tools: [null, {id: one, name: One, command: one}]}", "open.tools[0]", nil},
+		{"scalar args", "open: {tools: [{id: one, name: One, command: one, args: bad}]}", "open.tools[0].args", nil},
+		{"numeric pin", "open: {keys: {zed: 1}}", "open.keys.zed", launcher.ErrInvalidKey},
+		{"list pin", "open: {keys: {zed: [z]}}", "open.keys.zed", launcher.ErrInvalidKey},
+		{"aliased null pin", "x-pin: &pin null\nopen: {keys: {zed: *pin}}", "open.keys.zed", launcher.ErrInvalidKey},
 		{"bad mode", "open:\n  tools:\n    - {id: vim, name: Vim, command: vim, mode: background}\n", "open.tools[0].mode", nil},
 		{"uppercase pin", "open:\n  keys: {zed: Z}\n", "open.keys.zed", launcher.ErrInvalidKey},
 		{"multi-char pin", "open:\n  keys: {zed: ze}\n", "open.keys.zed", launcher.ErrInvalidKey},
@@ -48,6 +56,13 @@ func TestOpenConfig_InvalidBlock_FailsWithKeyPath(t *testing.T) {
 				t.Fatalf("err = %v, want errors.Is %v", err, tc.sentinel)
 			}
 		})
+	}
+}
+
+func TestOpenConfig_QuotedDigitPin(t *testing.T) {
+	cfg, err := loadEffective(t, `open: {keys: {editor: "1"}}`)
+	if err != nil || cfg.Open.Keys["editor"] != "1" {
+		t.Fatalf("cfg=%+v err=%v", cfg, err)
 	}
 }
 

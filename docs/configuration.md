@@ -200,7 +200,7 @@ The complete example shows every key, not a recommended starting point. Prefer t
 |---|---|---|---|
 | `root_dir` | string | current working directory | Root scanned for Git repositories. |
 | `tasks_root` | string | `<root_dir>/.tasks` | Parent directory for task worktrees and default release storage. |
-| `editor` | string | `code` | Editor executable name or path (without arguments), listed first in the `o` menu. VS Code, Code Insiders, VSCodium, and Cursor open the generated `.code-workspace`; other editors open the task root folder. |
+| `editor` | string | `code` | Editor executable name or path (without arguments). An editor set here or in `EDITOR` is always listed first in the `o` menu; otherwise VS Code appears only if detected. VS Code, Code Insiders, VSCodium, and Cursor open the generated `.code-workspace`; other editors open the task root folder. |
 | `concurrency` | integer | `4` | Global worker limit for task operations. `0` uses the default; negative values are rejected. |
 | `discovery_depth` | integer | `4` | Maximum repository scan depth. `0` uses the default; values below `2` are rejected. |
 | `output_panel_lines` | integer | `12` | Preferred output panel height, `3..40`. `0` uses the default; other values outside the range are rejected. |
@@ -231,7 +231,7 @@ open:
 
 | Key | Description |
 |---|---|
-| `open.tools[].id` | Required. Lowercase letters, digits and `-`, unique. An id of a built-in tool (`zed`, `ghostty`, `rider`, ...) replaces how that tool is started. |
+| `open.tools[].id` | Required. Lowercase letters, digits and `-`, unique. The id `editor` is reserved for the configured editor. An id of a built-in tool (`zed`, `ghostty`, `rider`, ...) replaces how that tool is started. |
 | `open.tools[].name` | Required. Shown in the menu; the letter is taken from it. |
 | `open.tools[].command` | Required. Executable name or path. |
 | `open.tools[].args` | Arguments; `{dir}` becomes the task or release folder. Default `["{dir}"]`; `[]` passes none. The command also starts in that folder. |

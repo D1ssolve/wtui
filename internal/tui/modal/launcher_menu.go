@@ -23,11 +23,12 @@ type LauncherTarget struct {
 }
 
 type LaunchMsg struct {
+	Menu     *LauncherMenu
 	Launcher launcher.Row
 	Target   LauncherTarget
 }
 
-type RescanLaunchersMsg struct{}
+type RescanLaunchersMsg struct{ Menu *LauncherMenu }
 
 const (
 	launcherScanningLine = "Scanning for installed tools…"
@@ -104,10 +105,7 @@ func (m *LauncherMenu) Update(msg tea.Msg) (Modal, tea.Cmd) {
 	pressed := key.String()
 	switch pressed {
 	case "esc":
-		if !m.loaded {
-			return nil, nil
-		}
-		return m, func() tea.Msg { return CloseModalMsg{} }
+		return nil, nil
 	case "ctrl+c":
 		return m, tea.Quit
 	case "ctrl+r":
@@ -116,7 +114,7 @@ func (m *LauncherMenu) Update(msg tea.Msg) (Modal, tea.Cmd) {
 		}
 		// Keep the displayed bindings active until the new rows arrive.
 		m.loaded, m.scanning = false, true
-		return m, func() tea.Msg { return RescanLaunchersMsg{} }
+		return m, func() tea.Msg { return RescanLaunchersMsg{Menu: m} }
 	}
 	if m.pending != "" || m.pendingLaunch != nil {
 		return m, nil
@@ -155,7 +153,7 @@ func (m *LauncherMenu) launchKey(key string) tea.Cmd {
 
 func (m *LauncherMenu) launch(row launcher.Row) tea.Cmd {
 	target := m.target
-	return func() tea.Msg { return LaunchMsg{Launcher: row, Target: target} }
+	return func() tea.Msg { return LaunchMsg{Menu: m, Launcher: row, Target: target} }
 }
 
 func (m *LauncherMenu) View() string {

@@ -53,15 +53,26 @@ func TestLauncherMenu_Keys(t *testing.T) {
 		{"up returns", []tea.KeyPressMsg{down, down, up, enter}, launch(1)},
 		{"uppercase is not a key", []tea.KeyPressMsg{sendKey("Z")}, nil},
 		{"unlisted letter", []tea.KeyPressMsg{sendKey("q")}, nil},
-		{"esc closes", []tea.KeyPressMsg{sendSpecialKey(tea.KeyEsc)}, CloseModalMsg{}},
+		{"esc closes", []tea.KeyPressMsg{sendSpecialKey(tea.KeyEsc)}, nil},
 		{"ctrl+r rescans", []tea.KeyPressMsg{{Code: 'r', Mod: tea.ModCtrl}}, RescanLaunchersMsg{}},
 		{"ctrl+c quits", []tea.KeyPressMsg{{Code: 'c', Mod: tea.ModCtrl}}, tea.QuitMsg{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := loadedLauncherMenu(rows)
+			switch want := tc.want.(type) {
+			case LaunchMsg:
+				want.Menu = m
+				tc.want = want
+			case RescanLaunchersMsg:
+				tc.want = RescanLaunchersMsg{Menu: m}
+			}
 			var cmd tea.Cmd
 			for _, key := range tc.keys {
-				_, cmd = m.Update(key)
+				var next Modal
+				next, cmd = m.Update(key)
+				if (next == nil) != (key.Code == tea.KeyEsc) {
+					t.Fatalf("key=%v next=%T", key, next)
+				}
 			}
 			if got := execCmd(cmd); got != tc.want {
 				t.Fatalf("got %#v, want %#v", got, tc.want)
@@ -143,7 +154,7 @@ func TestLauncherMenu_ScanningState(t *testing.T) {
 	}
 
 	rescan := tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl}
-	if _, cmd := m.Update(rescan); execCmd(cmd) != (RescanLaunchersMsg{}) || !m.Scanning() {
+	if _, cmd := m.Update(rescan); execCmd(cmd) != (RescanLaunchersMsg{Menu: m}) || !m.Scanning() {
 		t.Fatal("ctrl+r must start a rescan")
 	}
 	if _, cmd := m.Update(rescan); cmd != nil {
@@ -159,7 +170,7 @@ func TestLauncherMenu_ScanningState(t *testing.T) {
 	if _, cmd := m.Update(sendKey("z")); cmd != nil {
 		t.Fatal("selection dispatched before rescan finished")
 	}
-	if cmd := m.SetRows(launcherTestRows()); execCmd(cmd) != (LaunchMsg{Launcher: launcherTestRows()[0], Target: launcherTestTarget}) {
+	if cmd := m.SetRows(launcherTestRows()); execCmd(cmd) != (LaunchMsg{Menu: m, Launcher: launcherTestRows()[0], Target: launcherTestTarget}) {
 		t.Fatal("a listed row must stay usable during a rescan")
 	}
 }
@@ -183,7 +194,7 @@ func TestLauncherMenu_SetRows_KeepsSelectedLauncher(t *testing.T) {
 			_, cmd := m.Update(sendSpecialKey(tea.KeyEnter))
 			var want tea.Msg
 			if tc.want.ID != "" {
-				want = LaunchMsg{Launcher: tc.want, Target: launcherTestTarget}
+				want = LaunchMsg{Menu: m, Launcher: tc.want, Target: launcherTestTarget}
 			}
 			if got := execCmd(cmd); got != want {
 				t.Fatalf("got %#v, want %#v", got, want)

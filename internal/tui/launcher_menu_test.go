@@ -430,8 +430,8 @@ func TestLauncherMenu_EscStartsNothing(t *testing.T) {
 	m, _ = pressOpen(t, m)
 
 	updated, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
-	m, next := step(t, updated.(Model), cmd)
-	if m.modal != nil || next != nil || m.opRunning || len(*started) != 0 || len(svc.targets) != 0 {
+	m = updated.(Model)
+	if m.modal != nil || cmd != nil || m.opRunning || len(*started) != 0 || len(svc.targets) != 0 {
 		t.Fatalf("esc: modal=%T busy=%v started=%+v asked=%+v", m.modal, m.opRunning, *started, svc.targets)
 	}
 }
@@ -950,7 +950,7 @@ func TestLaunch_IgnoredWithoutTheMenuOrWhileBusy(t *testing.T) {
 		t.Fatal("a rescan without the menu must be ignored")
 	}
 
-	m, _ = pressOpen(t, m)
+	m, launch.Menu = pressOpen(t, m)
 	updated, first := m.Update(launch)
 	if m = updated.(Model); first == nil || !m.opRunning {
 		t.Fatal("the launch did not start")

@@ -976,7 +976,7 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 
 	case modal.RescanLaunchersMsg:
 		menu, open := m.modal.(*modal.LauncherMenu)
-		if !open {
+		if !open || menu != msg.Menu {
 			return m, nil
 		}
 		return m, loadLaunchersCmd(menu, m.launchers.Rescan)
