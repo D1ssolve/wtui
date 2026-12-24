@@ -68,7 +68,7 @@ go install github.com/D1ssolve/wtui/cmd/wtui@latest
 1. **Clone your service repositories** into one directory. wtui doesn't clone anything; it finds Git clones a few levels below that directory (`root_dir`). `git-flow` needs `master` and `develop` in every repository; with only `main`, use `github-flow` or `trunk-based`.
 2. **Create a config** - `wtui init` asks for that directory, the task directory, the editor and a workflow, and writes a validated config (it never overwrites an existing one without `--force`). Non-interactive: `wtui init --root ~/dev --preset github-flow --yes`. Writing it by hand: see [minimal configuration](docs/configuration.md#minimal-configuration).
 3. **Check and start** - `wtui flow` shows the workflow wtui will follow; `wtui` starts the TUI. `--config PATH` selects another file; `wtui --help` lists every command.
-4. **Start a task** - press `i`, enter a task ID (for example `PROJ-101`) and select the repositories. wtui creates a branch and a worktree per service under `tasks_root/PROJ-101/`; `o` opens it in your IDE or terminal.
+4. **Start a task** - press `i`, enter a task ID (for example `PROJ-101`) and select the repositories. wtui creates a branch and a worktree per service under `tasks_root/PROJ-101/`; press `o`, then a tool's letter, to open it in your IDE or terminal.
 
 Press `?` for keyboard help in the focused panel, or `:` / `Ctrl+P` to search and run any action.
 
